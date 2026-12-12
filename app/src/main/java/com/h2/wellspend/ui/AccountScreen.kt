@@ -1,86 +1,122 @@
 package com.h2.wellspend.ui
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.AccountBalanceWallet
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Shape
-import androidx.compose.ui.window.Dialog
-import androidx.compose.material.icons.filled.Close
-import com.h2.wellspend.data.Account
-import com.h2.wellspend.data.FeeConfig
-import com.h2.wellspend.ui.theme.cardBackgroundColor
-import java.util.UUID
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.rememberScrollState
-
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
-import kotlinx.coroutines.launch
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.h2.wellspend.data.Account
+import com.h2.wellspend.data.AccountFeeConfig
+import com.h2.wellspend.data.AccountWithFeeConfigs
 import com.h2.wellspend.data.TimeRange
+import com.h2.wellspend.data.Transaction
+import com.h2.wellspend.data.TransactionType
+import com.h2.wellspend.ui.theme.cardBackgroundColor
 import com.h2.wellspend.utils.MathParser
+import com.h2.wellspend.utils.MoneyUtils
+import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.util.Locale
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun AccountScreen(
-    accounts: List<Account>,
+    accounts: List<AccountWithFeeConfigs>,
     balances: Map<String, Double>,
-    filteredTransactions: List<com.h2.wellspend.data.Expense>,
+    filteredTransactions: List<Transaction>,
     currency: String,
-    currentDate: java.time.LocalDate,
-    onDateChange: (java.time.LocalDate) -> Unit,
+    currentDate: LocalDate,
+    onDateChange: (LocalDate) -> Unit,
     timeRange: TimeRange,
-
     onTimeRangeChange: (TimeRange) -> Unit,
-    customDateRange: Pair<java.time.LocalDate, java.time.LocalDate>? = null,
-    onCustomDateRangeChange: (Pair<java.time.LocalDate, java.time.LocalDate>) -> Unit = {},
+    customDateRange: Pair<LocalDate, LocalDate>? = null,
+    onCustomDateRangeChange: (Pair<LocalDate, LocalDate>) -> Unit = {},
+    startOfWeek: DayOfWeek = DayOfWeek.MONDAY,
     onDeleteAccount: (Account) -> Unit,
     onReorder: (List<Account>) -> Unit,
     onAddAccount: () -> Unit,
-    onEditAccount: (Account) -> Unit
+    onEditAccount: (AccountWithFeeConfigs) -> Unit
 ) {
     var accountToDelete by remember { mutableStateOf<Account?>(null) }
-    
-    // Reorder mode state
     var isReorderMode by remember { mutableStateOf(false) }
 
     Scaffold(
@@ -97,11 +133,6 @@ fun AccountScreen(
             }
         } else {
             Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-                // Date Selector
-
-                
-
-
                 LazyColumn(
                     contentPadding = PaddingValues(bottom = 150.dp),
                     verticalArrangement = Arrangement.spacedBy(0.dp)
@@ -113,11 +144,11 @@ fun AccountScreen(
                             timeRange = timeRange,
                             onTimeRangeChange = onTimeRangeChange,
                             customDateRange = customDateRange,
-                            onCustomDateRangeChange = onCustomDateRangeChange
+                            onCustomDateRangeChange = onCustomDateRangeChange,
+                            startOfWeek = startOfWeek
                         )
                     }
                     item {
-                        // Reorder mode toggle
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -136,39 +167,43 @@ fun AccountScreen(
                             )
                         }
                     }
-                    itemsIndexed(accounts, key = { _, account -> account.id }) { index, account ->
+                    itemsIndexed(accounts, key = { _, item -> item.account.id }) { index, accountWithFees ->
+                        val account = accountWithFees.account
                         val shape = getGroupedItemShape(index, accounts.size)
                         val backgroundShape = getGroupedItemBackgroundShape(index, accounts.size)
-                        
-                        // Calculate Period Stats
-                        val accountTransactions = filteredTransactions.filter { 
-                           it.accountId == account.id || it.transferTargetAccountId == account.id 
-                        }
-                        
-                        // Entered: Income (amount) + Transfer In (amount)
-                        val inflow = accountTransactions.sumOf { 
-                            if (it.transactionType == com.h2.wellspend.data.TransactionType.INCOME && it.accountId == account.id) {
-                                it.amount // Income base amount (Fees are Outflow)
-                            } else if (it.transactionType == com.h2.wellspend.data.TransactionType.TRANSFER && it.transferTargetAccountId == account.id) {
-                                it.amount // Transfer In base amount
-                            } else 0.0
+
+                        val accountTransactions = filteredTransactions.filter {
+                            it.accountId == account.id || it.transferTargetAccountId == account.id
                         }
 
-                        // Went Out: Expense (amount + fee) + Transfer Out (amount + fee) + Income (fee)
-                        val outflow = accountTransactions.sumOf {
-                             if (it.accountId == account.id) {
-                                 // It's the source account
-                                 when (it.transactionType) {
-                                     com.h2.wellspend.data.TransactionType.EXPENSE -> it.amount + it.feeAmount
-                                     com.h2.wellspend.data.TransactionType.TRANSFER -> it.amount + it.feeAmount
-                                     com.h2.wellspend.data.TransactionType.INCOME -> it.feeAmount 
-                                 }
-                             } else {
-                                 0.0
-                             }
-                        }
+                        val inflow = MoneyUtils.sum(
+                            accountTransactions.map {
+                                when {
+                                    it.transactionType == TransactionType.INCOME && it.accountId == account.id -> it.amount
+                                    it.transactionType == TransactionType.TRANSFER && it.transferTargetAccountId == account.id -> it.amount
+                                    else -> 0.0
+                                }
+                            }
+                        )
 
-                        Box(modifier = Modifier.animateItemPlacement().padding(vertical = 1.dp).padding(horizontal = 16.dp)) {
+                        val outflow = MoneyUtils.sum(
+                            accountTransactions.map {
+                                if (it.accountId == account.id) {
+                                    when (it.transactionType) {
+                                        TransactionType.EXPENSE -> it.amount + it.feeAmount
+                                        TransactionType.TRANSFER -> it.amount + it.feeAmount
+                                        TransactionType.INCOME -> it.feeAmount
+                                    }
+                                } else 0.0
+                            }
+                        )
+
+                        Box(
+                            modifier = Modifier
+                                .animateItemPlacement()
+                                .padding(vertical = 1.dp)
+                                .padding(horizontal = 16.dp)
+                        ) {
                             AccountItem(
                                 account = account,
                                 balance = balances[account.id] ?: account.initialBalance,
@@ -178,13 +213,13 @@ fun AccountScreen(
                                 isReorderMode = isReorderMode,
                                 canMoveUp = index > 0,
                                 canMoveDown = index < accounts.size - 1,
-                                onEdit = { onEditAccount(account) },
+                                onEdit = { onEditAccount(accountWithFees) },
                                 onDelete = { accountToDelete = account },
                                 shape = shape,
                                 backgroundShape = backgroundShape,
                                 onMoveUp = {
                                     if (index > 0) {
-                                        val newList = accounts.toMutableList()
+                                        val newList = accounts.map { it.account }.toMutableList()
                                         val item = newList.removeAt(index)
                                         newList.add(index - 1, item)
                                         onReorder(newList)
@@ -192,7 +227,7 @@ fun AccountScreen(
                                 },
                                 onMoveDown = {
                                     if (index < accounts.size - 1) {
-                                        val newList = accounts.toMutableList()
+                                        val newList = accounts.map { it.account }.toMutableList()
                                         val item = newList.removeAt(index)
                                         newList.add(index + 1, item)
                                         onReorder(newList)
@@ -202,7 +237,7 @@ fun AccountScreen(
                         }
                     }
                     item {
-                         Box(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(vertical = 16.dp),
@@ -223,7 +258,13 @@ fun AccountScreen(
             AlertDialog(
                 onDismissRequest = { accountToDelete = null },
                 title = { Text("Delete Account") },
-                text = { Text("Are you sure you want to delete '${accountToDelete?.name}'?\n\nExisting expenses will not be deleted, but they will be unlinked from this account.") },
+                text = {
+                    Text(
+                        "Are you sure you want to delete '${accountToDelete?.name}'?\n\n" +
+                            "Existing transactions (including loans and income history) will be preserved and unlinked from this account. " +
+                            "Recurring transfers using this account will be paused."
+                    )
+                },
                 confirmButton = {
                     TextButton(
                         onClick = {
@@ -243,7 +284,6 @@ fun AccountScreen(
         }
     }
 }
-
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -268,21 +308,19 @@ fun AccountItem(
     val actionWidthPx = with(density) { actionWidth.toPx() }
     val offsetX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    
-    // Reset swipe when entering reorder mode
+
     LaunchedEffect(isReorderMode) {
         if (isReorderMode) {
             offsetX.animateTo(0f)
         }
     }
-    
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .height(IntrinsicSize.Min)
-            .clip(shape) // Clip the outer box to the shape
+            .clip(shape)
     ) {
-        // Background (Actions) - only visible when NOT in reorder mode
         if (!isReorderMode) {
             Box(
                 modifier = Modifier
@@ -290,16 +328,15 @@ fun AccountItem(
                     .background(cardBackgroundColor())
                     .clip(backgroundShape)
             ) {
-                // Left Action (EDIT)
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
                         .width(actionWidth + 24.dp)
                         .fillMaxHeight()
                         .background(MaterialTheme.colorScheme.primary)
-                        .clickable { 
+                        .clickable {
                             scope.launch { offsetX.animateTo(0f) }
-                            onEdit() 
+                            onEdit()
                         },
                     contentAlignment = Alignment.CenterStart
                 ) {
@@ -308,16 +345,15 @@ fun AccountItem(
                     }
                 }
 
-                // Right Action (DELETE)
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .width(actionWidth + 24.dp)
                         .fillMaxHeight()
                         .background(MaterialTheme.colorScheme.error)
-                        .clickable { 
+                        .clickable {
                             scope.launch { offsetX.animateTo(0f) }
-                            onDelete() 
+                            onDelete()
                         },
                     contentAlignment = Alignment.CenterEnd
                 ) {
@@ -328,10 +364,8 @@ fun AccountItem(
             }
         }
 
-        // Foreground (Content)
         val context = androidx.compose.ui.platform.LocalContext.current
-        
-        // Changed from Card to Box + Background to match TransactionItem style
+
         Box(
             modifier = Modifier
                 .offset { IntOffset(offsetX.value.roundToInt(), 0) }
@@ -357,14 +391,10 @@ fun AccountItem(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null,
                             onClick = {
-                                scope.launch {
-                                    com.h2.wellspend.ui.performWiggle(offsetX, actionWidthPx, context)
-                                }
+                                scope.launch { performWiggle(offsetX, actionWidthPx, context) }
                             },
                             onLongClick = {
-                                scope.launch {
-                                    com.h2.wellspend.ui.performWiggle(offsetX, actionWidthPx, context)
-                                }
+                                scope.launch { performWiggle(offsetX, actionWidthPx, context) }
                             }
                         )
                     } else Modifier
@@ -378,9 +408,8 @@ fun AccountItem(
                     .padding(16.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                // Left Side: Icon + Name + Stats
                 Row(
-                    verticalAlignment = Alignment.CenterVertically, 
+                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.weight(1f)
                 ) {
                     Box(
@@ -390,20 +419,19 @@ fun AccountItem(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            Icons.Default.AccountBalanceWallet, 
-                            contentDescription = null, 
+                            Icons.Default.AccountBalanceWallet,
+                            contentDescription = null,
                             tint = MaterialTheme.colorScheme.onPrimaryContainer
                         )
                     }
                     Spacer(modifier = Modifier.width(16.dp))
                     Column {
                         Text(
-                            text = account.name, 
-                            style = MaterialTheme.typography.bodyLarge, 
+                            text = account.name,
+                            style = MaterialTheme.typography.bodyLarge,
                             fontWeight = FontWeight.SemiBold
                         )
-                        
-                        // Monthly Stats (Below Name)
+
                         if (monthlyInflow > 0 || monthlyOutflow > 0) {
                             Spacer(modifier = Modifier.height(4.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -411,7 +439,7 @@ fun AccountItem(
                                     Text(
                                         text = "+$currency${String.format("%.0f", monthlyInflow)}",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color(0xFF4CAF50), // Green
+                                        color = Color(0xFF4CAF50),
                                         fontSize = 11.sp
                                     )
                                     if (monthlyOutflow > 0) {
@@ -430,8 +458,7 @@ fun AccountItem(
                         }
                     }
                 }
-                
-                // Right Side: Balance OR Reorder Buttons
+
                 Spacer(modifier = Modifier.width(8.dp))
                 if (isReorderMode) {
                     Row {
@@ -442,7 +469,7 @@ fun AccountItem(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                Icons.Default.KeyboardArrowUp, 
+                                Icons.Default.KeyboardArrowUp,
                                 "Move Up",
                                 tint = if (canMoveUp) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
                             )
@@ -454,14 +481,13 @@ fun AccountItem(
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                Icons.Default.KeyboardArrowDown, 
+                                Icons.Default.KeyboardArrowDown,
                                 "Move Down",
                                 tint = if (canMoveDown) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.3f)
                             )
                         }
                     }
                 } else {
-                    // Current Balance
                     Text(
                         text = "$currency${String.format("%.2f", balance)}",
                         style = MaterialTheme.typography.titleMedium,
@@ -478,28 +504,35 @@ fun AccountItem(
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun AccountInputScreen(
-    account: Account?,
+    accountWithFees: AccountWithFeeConfigs?,
     currentBalance: Double? = null,
     currency: String,
-    onSave: (Account, Double?) -> Unit
+    onSave: (Account, List<AccountFeeConfig>, Double?) -> Unit
 ) {
-    var name by remember { mutableStateOf(account?.name ?: "") }
-    
-    var displayBalance by remember { 
+    val account = accountWithFees?.account
+    val draftAccountId = remember(account?.id) { account?.id ?: UUID.randomUUID().toString() }
+
+    var name by remember(account?.id) { mutableStateOf(account?.name ?: "") }
+
+    var displayBalance by remember(account?.id, currentBalance) {
         mutableStateOf(
             if (account != null) {
                 val bal = currentBalance ?: account.initialBalance
-                String.format("%.2f", bal).trimEnd('0').trimEnd('.')
-            } else "" 
-        ) 
+                String.format(Locale.US, "%.2f", bal).trimEnd('0').trimEnd('.')
+            } else ""
+        )
     }
-    
-    // Fee Config State
-    var feeConfigs by remember { mutableStateOf(account?.feeConfigs ?: emptyList()) }
+
+    var feeConfigs by remember(account?.id) {
+        mutableStateOf(accountWithFees?.sortedFeeConfigs ?: emptyList())
+    }
     var showFeeInput by remember { mutableStateOf(false) }
     var newFeeName by remember { mutableStateOf("") }
     var newFeeValue by remember { mutableStateOf("") }
     var newFeeIsPercent by remember { mutableStateOf(true) }
+
+    val isDuplicateFeeName = newFeeName.trim().isNotEmpty() &&
+        feeConfigs.any { it.name.equals(newFeeName.trim(), ignoreCase = true) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         var isAbcKeyboard by remember { mutableStateOf(false) }
@@ -511,18 +544,14 @@ fun AccountInputScreen(
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
         ) {
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .verticalScroll(androidx.compose.foundation.rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(top = 16.dp, bottom = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-
-
-                // Big Balance Input
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp)
+                    .padding(top = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
                 Column(
                     horizontalAlignment = Alignment.Start,
                     modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp)
@@ -549,10 +578,9 @@ fun AccountInputScreen(
                             androidx.compose.foundation.text.BasicTextField(
                                 value = displayBalance,
                                 onValueChange = { newValue ->
-                                    val filtered = newValue.filter {
+                                    displayBalance = newValue.filter {
                                         it.isDigit() || it == '.' || it == '+' || it == '-' || it == '*' || it == '/' || it == '(' || it == ')' || it == ' '
                                     }
-                                    displayBalance = filtered
                                 },
                                 textStyle = TextStyle(
                                     fontSize = 56.sp,
@@ -598,7 +626,7 @@ fun AccountInputScreen(
                             val resultText = if (evalResult >= 0.0) {
                                 "= $currency${String.format("%.2f", evalResult)}"
                             } else {
-                                "= -$currency${String.format("%.2f", kotlin.math.abs(evalResult))}"
+                                "= -$currency${String.format("%.2f", abs(evalResult))}"
                             }
                             Text(
                                 text = resultText,
@@ -633,16 +661,16 @@ fun AccountInputScreen(
 
                 HorizontalDivider()
                 Text("Transaction Fees", style = MaterialTheme.typography.titleMedium)
-                
+
                 feeConfigs.forEachIndexed { index, config ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("${config.name}: ${config.value}${if(config.isPercentage) "%" else ""}")
-                        IconButton(onClick = { 
-                            feeConfigs = feeConfigs.toMutableList().also { it.removeAt(index) } 
+                        Text("${config.name}: ${config.value}${if (config.isPercentage) "%" else ""}")
+                        IconButton(onClick = {
+                            feeConfigs = feeConfigs.toMutableList().also { it.removeAt(index) }
                         }) {
                             Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error)
                         }
@@ -656,39 +684,66 @@ fun AccountInputScreen(
                             .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
                             .padding(8.dp)
                     ) {
-                     Row(verticalAlignment = Alignment.CenterVertically) {
-                         OutlinedTextField(
-                            value = newFeeName,
-                            onValueChange = { newFeeName = it },
-                            label = { Text("Fee Name") },
-                            modifier = Modifier.weight(1f)
-                         )
-                         Spacer(modifier = Modifier.width(8.dp))
-                         OutlinedTextField(
-                            value = newFeeValue,
-                            onValueChange = { newFeeValue = it },
-                            label = { Text("Value") },
-                            modifier = Modifier.width(80.dp),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                         )
-                         Spacer(modifier = Modifier.width(8.dp))
-                         // Toggle % / Fixed
-                         Box(modifier = Modifier.clickable { newFeeIsPercent = !newFeeIsPercent }.background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp)).padding(8.dp)) {
-                             Text(if(newFeeIsPercent) "%" else currency, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                         }
-                         Spacer(modifier = Modifier.width(8.dp))
-                         IconButton(onClick = {
-                             if (newFeeName.isNotBlank() && newFeeValue.toDoubleOrNull() != null) {
-                                 val newConfig = FeeConfig(newFeeName, newFeeValue.toDouble(), newFeeIsPercent)
-                                 feeConfigs = feeConfigs + newConfig
-                                 newFeeName = ""
-                                 newFeeValue = ""
-                                 showFeeInput = false
-                             }
-                         }) {
-                             Icon(Icons.Default.Check, "Add")
-                         }
-                     }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = newFeeName,
+                                onValueChange = { newFeeName = it },
+                                label = { Text("Fee Name") },
+                                isError = isDuplicateFeeName,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            OutlinedTextField(
+                                value = newFeeValue,
+                                onValueChange = { newFeeValue = it },
+                                label = { Text("Value") },
+                                modifier = Modifier.width(80.dp),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clickable { newFeeIsPercent = !newFeeIsPercent }
+                                    .background(MaterialTheme.colorScheme.secondaryContainer, RoundedCornerShape(8.dp))
+                                    .padding(8.dp)
+                            ) {
+                                Text(
+                                    if (newFeeIsPercent) "%" else currency,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            IconButton(
+                                enabled = newFeeName.trim().isNotEmpty() &&
+                                    !isDuplicateFeeName &&
+                                    (newFeeValue.toDoubleOrNull()?.let { it >= 0.0 } == true),
+                                onClick = {
+                                    val value = newFeeValue.toDoubleOrNull() ?: return@IconButton
+                                    val newConfig = AccountFeeConfig(
+                                        id = UUID.randomUUID().toString(),
+                                        accountId = draftAccountId,
+                                        name = newFeeName.trim(),
+                                        value = value,
+                                        isPercentage = newFeeIsPercent,
+                                        sortOrder = feeConfigs.size
+                                    )
+                                    feeConfigs = feeConfigs + newConfig
+                                    newFeeName = ""
+                                    newFeeValue = ""
+                                    showFeeInput = false
+                                }
+                            ) {
+                                Icon(Icons.Default.Check, "Add")
+                            }
+                        }
+                        if (isDuplicateFeeName) {
+                            Text(
+                                text = "A fee rule with this name already exists on this account",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.padding(top = 4.dp)
+                            )
+                        }
                     }
                 } else {
                     TextButton(onClick = { showFeeInput = true }) {
@@ -698,74 +753,80 @@ fun AccountInputScreen(
                     }
                 }
             }
-        
-        // Save Button
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp)
-        ) {
-            Button(
-                onClick = {
-                    if (name.isNotBlank()) {
-                        val bal = (if (MathParser.hasMathOperator(displayBalance)) MathParser.evaluate(displayBalance) else displayBalance.toDoubleOrNull()) ?: 0.0
-                        if (account == null) {
-                            onSave(Account(id = UUID.randomUUID().toString(), name = name, initialBalance = bal, feeConfigs = feeConfigs), null)
-                        } else {
-                            val current = currentBalance ?: account.initialBalance
-                            val roundedCurrent = (kotlin.math.round(current * 100) / 100.0)
-                            val roundedNew = (kotlin.math.round(bal * 100) / 100.0)
-                            
-                            val adjustment = if (kotlin.math.abs(roundedNew - roundedCurrent) > 0.009) {
-                                roundedNew - roundedCurrent
-                            } else null
-                            
-                            onSave(account.copy(name = name, feeConfigs = feeConfigs), adjustment)
-                        }
-                    }
-                },
-                enabled = name.isNotBlank() && (displayBalance.isEmpty() || if (MathParser.hasMathOperator(displayBalance)) {
-                    MathParser.areParenthesesCorrect(displayBalance) && MathParser.evaluate(displayBalance) != null
-                } else {
-                    displayBalance.toDoubleOrNull() != null
-                }),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth().height(56.dp)
-            ) {
-                Icon(Icons.Default.Check, contentDescription = null)
-                Spacer(modifier = Modifier.size(8.dp))
-                Text("Save Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-        }
-    }
 
-    val isKeyboardVisible = com.h2.wellspend.utils.KeyboardUtils.keyboardAsState().value
-    if (isFocused && isKeyboardVisible) {
-        Surface(
-            onClick = {
-                isAbcKeyboard = !isAbcKeyboard
-                focusRequester.requestFocus()
-            },
-            shape = RoundedCornerShape(16.dp),
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .imePadding()
-                .padding(16.dp),
-            shadowElevation = 6.dp
-        ) {
             Box(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                contentAlignment = Alignment.Center
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp)
             ) {
-                Text(
-                    text = if (isAbcKeyboard) "123" else "Abc",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer
-                )
+                Button(
+                    onClick = {
+                        if (name.isNotBlank()) {
+                            val bal = (if (MathParser.hasMathOperator(displayBalance)) {
+                                MathParser.evaluate(displayBalance)
+                            } else {
+                                displayBalance.toDoubleOrNull()
+                            }) ?: 0.0
+                            if (account == null) {
+                                onSave(
+                                    Account(
+                                        id = draftAccountId,
+                                        name = name.trim(),
+                                        initialBalance = MoneyUtils.round(bal)
+                                    ),
+                                    feeConfigs,
+                                    null
+                                )
+                            } else {
+                                val current = currentBalance ?: account.initialBalance
+                                val diff = MoneyUtils.subtract(bal, current)
+                                val adjustment = if (abs(diff) > 0.009) diff else null
+                                onSave(account.copy(name = name.trim()), feeConfigs, adjustment)
+                            }
+                        }
+                    },
+                    enabled = name.isNotBlank() && (displayBalance.isEmpty() || if (MathParser.hasMathOperator(displayBalance)) {
+                        MathParser.areParenthesesCorrect(displayBalance) && MathParser.evaluate(displayBalance) != null
+                    } else {
+                        displayBalance.toDoubleOrNull() != null
+                    }),
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier.fillMaxWidth().height(56.dp)
+                ) {
+                    Icon(Icons.Default.Check, contentDescription = null)
+                    Spacer(modifier = Modifier.size(8.dp))
+                    Text("Save Account", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                }
             }
         }
-    }
+
+        val isKeyboardVisible = com.h2.wellspend.utils.KeyboardUtils.keyboardAsState().value
+        if (isFocused && isKeyboardVisible) {
+            Surface(
+                onClick = {
+                    isAbcKeyboard = !isAbcKeyboard
+                    focusRequester.requestFocus()
+                },
+                shape = RoundedCornerShape(16.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .imePadding()
+                    .padding(16.dp),
+                shadowElevation = 6.dp
+            ) {
+                Box(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isAbcKeyboard) "123" else "Abc",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer
+                    )
+                }
+            }
+        }
     }
 }

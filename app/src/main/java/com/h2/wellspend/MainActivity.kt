@@ -3,68 +3,53 @@ package com.h2.wellspend
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.h2.wellspend.data.AppDatabase
 import com.h2.wellspend.data.WellSpendRepository
-
+import com.h2.wellspend.ui.components.OnboardingScreen
 import com.h2.wellspend.ui.theme.WellSpendTheme
-import com.h2.wellspend.ui.viewmodel.UpdateState
 import com.h2.wellspend.ui.viewmodel.UpdateViewModel
-import androidx.navigation.compose.rememberNavController
-import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-
-import kotlinx.coroutines.runBlocking
-
-import androidx.activity.enableEdgeToEdge
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        
+
         val database = AppDatabase.getDatabase(this)
         val repository = WellSpendRepository(database)
-        
-        val (initialThemeMode, initialDynamicColor, initialOnboardingCompleted) = runBlocking {
-            val theme = database.settingDao().getSetting("theme_mode")
-            val dynamic = database.settingDao().getSetting("dynamic_color")?.toBoolean() ?: true
-            var onboarding = database.settingDao().getSetting("onboarding_completed")?.toBoolean() ?: false
-            
-            if (!onboarding) {
-                // Check if user already has accounts (migrating existing user)
-                val accounts = database.accountDao().getAllAccountsOneShot()
-                if (accounts.isNotEmpty()) {
-                    onboarding = true
-                    // Persist for future runs
-                    database.settingDao().insertSetting(com.h2.wellspend.data.Setting("onboarding_completed", "true"))
-                }
-            }
-            
-            Triple(theme, dynamic, onboarding)
-        }
-        
-        val viewModelFactory = MainViewModelFactory(repository, initialThemeMode, initialDynamicColor, initialOnboardingCompleted)
+        val viewModelFactory = MainViewModelFactory(repository)
         val viewModel = ViewModelProvider(this, viewModelFactory)[MainViewModel::class.java]
 
-
-
         setContent {
+            val startupState by viewModel.startupState.collectAsState()
             val themeMode by viewModel.themeMode.collectAsState()
             val dynamicColor by viewModel.dynamicColor.collectAsState()
             val onboardingCompleted by viewModel.onboardingCompleted.collectAsState()
-            val accounts by viewModel.accounts.collectAsState() // Observe accounts for onboarding synchronization
+            val accounts by viewModel.accounts.collectAsState()
 
+            val effectiveThemeMode = when (startupState) {
+                is MainViewModel.StartupState.Ready -> themeMode
+                MainViewModel.StartupState.Loading -> "SYSTEM"
+            }
+            val effectiveDynamicColor = when (startupState) {
+                is MainViewModel.StartupState.Ready -> dynamicColor
+                MainViewModel.StartupState.Loading -> true
+            }
 
-            val darkTheme = when (themeMode) {
+            val darkTheme = when (effectiveThemeMode) {
                 "LIGHT" -> false
                 "DARK" -> true
                 else -> isSystemInDarkTheme()
@@ -72,42 +57,53 @@ class MainActivity : ComponentActivity() {
 
             WellSpendTheme(
                 darkTheme = darkTheme,
-                dynamicColor = dynamicColor
+                dynamicColor = effectiveDynamicColor
             ) {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    if (onboardingCompleted) {
-                        val updateViewModel: UpdateViewModel = viewModel(
-                            factory = UpdateViewModel.Factory(applicationContext)
-                        )
-                        val updateState = updateViewModel.updateState.collectAsState().value
-
-                        LaunchedEffect(Unit) {
-                            updateViewModel.checkForUpdates()
+                    when (val ready = startupState) {
+                        MainViewModel.StartupState.Loading -> {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator()
+                            }
                         }
 
-                        MainScreen(viewModel = viewModel, updateViewModel = updateViewModel)
-                    } else {
-                        com.h2.wellspend.ui.components.OnboardingScreen(
-                            onComplete = { viewModel.completeOnboarding() },
-                            onThemeChange = { viewModel.updateThemeMode(it) },
-                            onDynamicColorChange = { viewModel.updateDynamicColor(it) },
-                            onCurrencyChange = { viewModel.updateBudgets(emptyList(), it) }, // Updates global currency
-                            onImportData = { uri -> 
-                                viewModel.importData(uri, contentResolver) { _, _ -> }
-                            },
-                            onCreateAccount = { viewModel.addAccount(it) },
-                            onCategoriesSelected = { categories ->
-                                categories.forEach { 
-                                    viewModel.addCategory(it) 
+                        is MainViewModel.StartupState.Ready -> {
+                            val isOnboarded = onboardingCompleted || ready.initialOnboardingCompleted
+                            if (isOnboarded) {
+                                val updateViewModel: UpdateViewModel = viewModel(
+                                    factory = UpdateViewModel.Factory(applicationContext)
+                                )
+                                LaunchedEffect(Unit) {
+                                    updateViewModel.checkForUpdates()
                                 }
-                            },
-                            existingAccounts = accounts, // Pass observed accounts
-                            initialTheme = themeMode,
-                            initialDynamicColor = dynamicColor
-                        )
+                                MainScreen(viewModel = viewModel, updateViewModel = updateViewModel)
+                            } else {
+                                OnboardingScreen(
+                                    onComplete = { viewModel.completeOnboarding() },
+                                    onThemeChange = { viewModel.updateThemeMode(it) },
+                                    onDynamicColorChange = { viewModel.updateDynamicColor(it) },
+                                    onCurrencyChange = { viewModel.updateCurrency(it) },
+                                    onImportData = { uri ->
+                                        viewModel.importData(uri, contentResolver) { _, _ -> }
+                                    },
+                                    onCreateAccount = { acc ->
+                                        viewModel.saveAccount(acc, emptyList(), null)
+                                    },
+                                    onCategoriesSelected = { categories ->
+                                        viewModel.addCategories(categories)
+                                    },
+                                    existingAccounts = accounts,
+                                    initialTheme = themeMode,
+                                    initialDynamicColor = dynamicColor
+                                )
+                            }
+                        }
                     }
                 }
             }

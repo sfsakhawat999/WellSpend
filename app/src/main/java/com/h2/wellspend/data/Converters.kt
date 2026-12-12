@@ -1,30 +1,10 @@
 package com.h2.wellspend.data
 
-import androidx.room.TypeConverter
-import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
-
 import androidx.annotation.Keep
+import androidx.room.TypeConverter
 
 @Keep
 class Converters {
-    private val gson = Gson()
-
-    @TypeConverter
-    fun fromFeeConfigList(value: List<FeeConfig>?): String? {
-        if (value == null) return null
-        val type = object : TypeToken<List<FeeConfig>>() {}.type
-        return gson.toJson(value, type)
-    }
-
-    @TypeConverter
-    fun toFeeConfigList(value: String?): List<FeeConfig>? {
-        if (value == null) return emptyList()
-        val type = object : TypeToken<List<FeeConfig>>() {}.type
-        return gson.fromJson(value, type)
-    }
-
-
 
     @TypeConverter
     fun fromTransactionType(value: TransactionType): String = value.name
@@ -37,6 +17,16 @@ class Converters {
     }
 
     @TypeConverter
+    fun fromTransactionKind(value: TransactionKind): String = value.name
+
+    @TypeConverter
+    fun toTransactionKind(value: String): TransactionKind = try {
+        TransactionKind.valueOf(value)
+    } catch (e: Exception) {
+        TransactionKind.STANDARD
+    }
+
+    @TypeConverter
     fun fromLoanType(value: LoanType): String = value.name
 
     @TypeConverter
@@ -45,7 +35,7 @@ class Converters {
     } catch (e: Exception) {
         LoanType.LEND
     }
-    
+
     @TypeConverter
     fun fromRecurringFrequency(value: RecurringFrequency): String = value.name
 
@@ -54,5 +44,15 @@ class Converters {
         RecurringFrequency.valueOf(value)
     } catch (e: Exception) {
         RecurringFrequency.MONTHLY
+    }
+
+    @TypeConverter
+    fun fromBudgetPeriod(value: BudgetPeriod): String = value.name
+
+    @TypeConverter
+    fun toBudgetPeriod(value: String): BudgetPeriod = try {
+        BudgetPeriod.valueOf(value)
+    } catch (e: Exception) {
+        BudgetPeriod.MONTHLY
     }
 }

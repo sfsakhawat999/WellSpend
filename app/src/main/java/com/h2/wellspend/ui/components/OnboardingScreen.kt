@@ -91,10 +91,9 @@ fun OnboardingScreen(
     var selectedCurrencyCode by remember { mutableStateOf("") }
     
     // Category Selection State
-    val systemInternalCategories = remember { setOf("Others", "Loan", "TransactionFee", "BalanceAdjustment") }
     val availableCategories = remember {
         SystemCategory.values()
-            .filter { !systemInternalCategories.contains(it.name) }
+            .filter { !SystemCategory.INTERNAL_KEYS.contains(it.name) }
             .sortedBy { it.name }
     }
     val selectedSystemCategories = remember { mutableStateListOf<SystemCategory>() }
@@ -602,10 +601,9 @@ fun OnboardingScreen(
                                         val bal = (if (MathParser.hasMathOperator(initialBalance)) MathParser.evaluate(initialBalance) else initialBalance.toDoubleOrNull()) ?: 0.0
                                         val account = Account(
                                             id = UUID.randomUUID().toString(),
-                                            name = accountName,
+                                            name = accountName.trim(),
                                             initialBalance = bal,
-                                            feeConfigs = emptyList(),
-                                            sortOrder = existingAccounts.size // Use existingAccounts size
+                                            sortOrder = existingAccounts.size
                                         )
                                         onCreateAccount(account)
                                         // Reset fields

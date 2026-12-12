@@ -65,7 +65,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
-import com.h2.wellspend.data.Account
+import com.h2.wellspend.data.AccountWithFeeConfigs
 import com.h2.wellspend.data.Loan
 import com.h2.wellspend.utils.MathParser
 import androidx.compose.ui.focus.onFocusChanged
@@ -81,34 +81,28 @@ import java.time.format.DateTimeFormatter
 @Composable
 fun AddLoanTransactionScreen(
     loan: Loan,
-    accounts: List<Account>,
+    accounts: List<AccountWithFeeConfigs>,
     accountBalances: Map<String, Double>,
     currency: String,
-    onSave: (Double, Boolean, String?, Double, String?, LocalDate, String) -> Unit // amount, isPayment, accountId, fee, feeConfigName, date, note
+    onSave: (Double, Boolean, String?, Double, String?, String?, LocalDate, String) -> Unit
 ) {
-    // BackHandler(onBack = onDismiss) // Handled by MainScreen
     var amount by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
-    var isPayment by remember { mutableStateOf(true) } // True = Pay/Repay, False = Increase Loan
+    var isPayment by remember { mutableStateOf(true) }
     var selectedAccountId by remember { mutableStateOf<String?>(null) }
-    
-    // Fee State
-    var selectedFeeConfigName by remember { mutableStateOf<String?>("None") }
+
+    var selectedFeeConfigId by remember { mutableStateOf<String?>(null) }
+    var selectedFeeConfigName by remember { mutableStateOf<String?>(null) }
     var feeAmount by remember { mutableStateOf("") }
     var isCustomFee by remember { mutableStateOf(false) }
 
     var date by remember { mutableStateOf(LocalDate.now()) }
     var showDatePicker by remember { mutableStateOf(false) }
     val datePickerState = rememberDatePickerState()
-    
-    // Confirmation dialog state for saving without account
+
     var showNoAccountConfirmation by remember { mutableStateOf(false) }
 
-    // var doNotTrack by remember { mutableStateOf(false) } // Removed
-
-    
-    // Calculate Fee Logic
-    val currentAccount = accounts.find { it.id == selectedAccountId }
+    val currentAccountWithFees = accounts.find { it.account.id == selectedAccountId }
 
 // Fee calculation moved to FeeSelector interaction
 
@@ -118,7 +112,7 @@ fun AddLoanTransactionScreen(
             confirmButton = {
                 TextButton(onClick = {
                     datePickerState.selectedDateMillis?.let { millis ->
-                        date = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate()
+                        date = Instant.ofEpochMilli(millis).atZone(java.time.ZoneOffset.UTC).toLocalDate()
                     }
                     showDatePicker = false
                 }) {
@@ -301,31 +295,36 @@ fun AddLoanTransactionScreen(
                 val accountLabel = if (isMoneyOut) "Pay From Account" else "Deposit To Account"
                 
                 AccountSelector(
-                    accounts = accounts,
+                    accounts = accounts.map { it.account },
                     accountBalances = accountBalances,
                     selectedAccountId = selectedAccountId,
-                    onAccountSelected = { selectedAccountId = it },
+                    onAccountSelected = {
+                        selectedAccountId = it
+                        selectedFeeConfigId = null
+                        selectedFeeConfigName = null
+                        feeAmount = ""
+                        isCustomFee = false
+                    },
                     currency = currency,
                     title = accountLabel
                 )
                 if (accounts.isEmpty()) {
                      Text("No accounts. Add one.", color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
                 }
-                
 
-
-                 // Fee Logic (only show when account is selected)
                  val showFee = ((loan.type == LoanType.LEND && !isPayment) || (loan.type == LoanType.BORROW && isPayment)) && selectedAccountId != null
                  if (showFee) {
                     val parsedAmount = (if (MathParser.hasMathOperator(amount)) MathParser.evaluate(amount) else amount.toDoubleOrNull()) ?: 0.0
                     FeeSelector(
-                        account = currentAccount,
+                        feeConfigs = currentAccountWithFees?.sortedFeeConfigs ?: emptyList(),
                         transactionAmount = parsedAmount,
                         currency = currency,
+                        selectedFeeConfigId = selectedFeeConfigId,
                         selectedConfigName = selectedFeeConfigName,
                         currentFeeAmount = feeAmount,
                         isCustomFee = isCustomFee,
-                        onFeeChanged = { name, amt, isCustom ->
+                        onFeeChanged = { id, name, amt, isCustom ->
+                            selectedFeeConfigId = id
                             selectedFeeConfigName = name
                             feeAmount = amt
                             isCustomFee = isCustom
@@ -366,8 +365,9 @@ fun AddLoanTransactionScreen(
                 val amt = if (MathParser.hasMathOperator(amount)) MathParser.evaluate(amount) else amount.toDoubleOrNull()
                 if (amt != null) {
                     val fee = if (selectedAccountId != null) feeAmount.toDoubleOrNull() ?: 0.0 else 0.0
-                    val finalFeeConfigName = if (selectedAccountId != null) selectedFeeConfigName else null
-                    onSave(amt, isPayment, selectedAccountId, fee, finalFeeConfigName, date, note)
+                    val finalFeeConfigId = if (selectedAccountId != null && fee > 0.0) selectedFeeConfigId else null
+                    val finalFeeConfigName = if (selectedAccountId != null && fee > 0.0) selectedFeeConfigName else null
+                    onSave(amt, isPayment, selectedAccountId, fee, finalFeeConfigId, finalFeeConfigName, date, note)
                 }
             }
             

@@ -66,9 +66,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 
-import com.h2.wellspend.data.Account
-import com.h2.wellspend.data.Expense
+import com.h2.wellspend.data.AccountWithFeeConfigs
 import com.h2.wellspend.data.Loan
+import com.h2.wellspend.data.Transaction
 import com.h2.wellspend.utils.MathParser
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
@@ -80,45 +80,35 @@ import java.time.ZoneId
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun EditLoanTransactionDialog(
-    initialTransaction: Expense,
+    initialTransaction: Transaction,
     loan: Loan,
-    accounts: List<Account>,
+    accounts: List<AccountWithFeeConfigs>,
     accountBalances: Map<String, Double>,
     currency: String,
-    onSave: (Double, String, String?, Double, String?, String, String) -> Unit, // amount, description, accountId, fee, feeConfigName, date, note
+    onSave: (Double, String, String?, Double, String?, String?, String, String) -> Unit,
 ) {
-    // BackHandler(onBack = onDismiss) // Handled by MainScreen
-    var amount by remember { mutableStateOf(String.format("%.2f", initialTransaction.amount).trimEnd('0').trimEnd('.')) }
+    var amount by remember {
+        mutableStateOf(String.format(java.util.Locale.US, "%.2f", initialTransaction.amount).trimEnd('0').trimEnd('.'))
+    }
     var textDescription by remember { mutableStateOf(initialTransaction.title) }
     var note by remember { mutableStateOf(initialTransaction.note ?: "") }
     var selectedAccountId by remember { mutableStateOf(initialTransaction.accountId) }
-    
-    // Fee State
-    var selectedFeeConfigName by remember { mutableStateOf<String?>(initialTransaction.feeConfigName) }
+
+    var selectedFeeConfigId by remember { mutableStateOf(initialTransaction.feeConfigId) }
+    var selectedFeeConfigName by remember { mutableStateOf(initialTransaction.feeConfigName) }
     var feeAmount by remember { mutableStateOf(initialTransaction.feeAmount.toString()) }
     var isCustomFee by remember { mutableStateOf(initialTransaction.feeConfigName == "Custom") }
 
-    
-    // Date State
-    // Format YYYY-MM-DD from transaction.date
-    var date by remember { mutableStateOf(initialTransaction.date.substring(0, 10)) }
+    var date by remember { mutableStateOf(initialTransaction.date.take(10)) }
     var showDatePicker by remember { mutableStateOf(false) }
-    var selectedDateMillis by remember { mutableStateOf(initialTransaction.timestamp) }
     val datePickerState = rememberDatePickerState()
 
-    // Determine context for UI textual feedback
     val isLendMore = loan.type == LoanType.LEND && initialTransaction.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE
-    val isReceivePay = loan.type == LoanType.LEND && initialTransaction.transactionType == com.h2.wellspend.data.TransactionType.INCOME
-    val isBorrowMore = loan.type == LoanType.BORROW && initialTransaction.transactionType == com.h2.wellspend.data.TransactionType.INCOME
     val isRepay = loan.type == LoanType.BORROW && initialTransaction.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE
-    
+
     val showFee = (isLendMore || isRepay) && selectedAccountId != null
-    
-    // Confirmation dialog state for saving without account
     var showNoAccountConfirmation by remember { mutableStateOf(false) }
-    
-    // Helper to calculate fee based on account rule
-    val currentAccount = accounts.find { it.id == selectedAccountId }
+    val currentAccountWithFees = accounts.find { it.account.id == selectedAccountId }
     
 
     // Date Picker Logic
@@ -128,7 +118,7 @@ fun EditLoanTransactionDialog(
             confirmButton = {
                 TextButton(onClick = {
                     datePickerState.selectedDateMillis?.let { millis ->
-                        date = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault()).toLocalDate().toString()
+                        date = Instant.ofEpochMilli(millis).atZone(java.time.ZoneOffset.UTC).toLocalDate().toString()
                     }
                     showDatePicker = false
                 }) {
@@ -285,25 +275,32 @@ fun EditLoanTransactionDialog(
 
                 // Account Selection
                 AccountSelector(
-                    accounts = accounts,
+                    accounts = accounts.map { it.account },
                     accountBalances = accountBalances,
                     currency = currency,
                     selectedAccountId = selectedAccountId,
-                    onAccountSelected = { selectedAccountId = it },
+                    onAccountSelected = {
+                        selectedAccountId = it
+                        selectedFeeConfigId = null
+                        selectedFeeConfigName = null
+                        feeAmount = "0.0"
+                        isCustomFee = false
+                    },
                     title = "Account"
                 )
 
-                
                 if (showFee) {
                     val parsedAmount = (if (MathParser.hasMathOperator(amount)) MathParser.evaluate(amount) else amount.toDoubleOrNull()) ?: 0.0
                     FeeSelector(
-                        account = currentAccount,
+                        feeConfigs = currentAccountWithFees?.sortedFeeConfigs ?: emptyList(),
                         transactionAmount = parsedAmount,
                         currency = currency,
+                        selectedFeeConfigId = selectedFeeConfigId,
                         selectedConfigName = selectedFeeConfigName,
                         currentFeeAmount = feeAmount,
                         isCustomFee = isCustomFee,
-                        onFeeChanged = { name, fee, isCustom ->
+                        onFeeChanged = { id, name, fee, isCustom ->
+                             selectedFeeConfigId = id
                              selectedFeeConfigName = name
                              feeAmount = fee
                              isCustomFee = isCustom
@@ -344,10 +341,11 @@ fun EditLoanTransactionDialog(
                 val amt = if (MathParser.hasMathOperator(amount)) MathParser.evaluate(amount) else amount.toDoubleOrNull()
                 if (amt != null) {
                     val fee = if (selectedAccountId != null) feeAmount.toDoubleOrNull() ?: 0.0 else 0.0
-                    val config = if (selectedAccountId != null) {
-                        if(isCustomFee) "Custom" else selectedFeeConfigName
+                    val feeId = if (selectedAccountId != null && fee > 0.0 && !isCustomFee) selectedFeeConfigId else null
+                    val config = if (selectedAccountId != null && fee > 0.0) {
+                        if (isCustomFee) "Custom" else selectedFeeConfigName
                     } else null
-                    onSave(amt, textDescription, selectedAccountId, fee, config, date, note)
+                    onSave(amt, textDescription, selectedAccountId, fee, feeId, config, date, note)
                 }
             }
             

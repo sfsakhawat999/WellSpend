@@ -45,9 +45,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.h2.wellspend.data.Account
-import com.h2.wellspend.data.Expense
 import com.h2.wellspend.data.Loan
 import com.h2.wellspend.data.LoanType
+import com.h2.wellspend.data.LoanWithTransactions
+import com.h2.wellspend.data.Transaction
+import com.h2.wellspend.data.TransactionKind
 import com.h2.wellspend.data.TransactionType
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -62,17 +64,15 @@ import androidx.compose.material.icons.filled.VisibilityOff
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LoanScreen(
-    loans: List<Loan>,
-    expenses: List<Expense>,
+    loansWithTransactions: List<LoanWithTransactions>,
     accounts: List<Account>,
     currency: String,
     onTransactionClick: (Loan) -> Unit,
-    onEditLoan: (Loan) -> Unit,
+    onEditLoan: (LoanWithTransactions) -> Unit,
     onDeleteLoan: (Loan, Boolean) -> Unit,
-    onEditTransaction: (Expense) -> Unit,
-
+    onEditTransaction: (Transaction) -> Unit,
     onDeleteTransaction: (String) -> Unit,
-    onTransactionItemClick: (Expense) -> Unit = {},
+    onTransactionItemClick: (Transaction) -> Unit = {},
     @Suppress("UNUSED_PARAMETER") onAddLoanStart: () -> Unit,
     state: LazyListState = rememberLazyListState(),
     expandedIds: List<String> = emptyList(),
@@ -80,32 +80,21 @@ fun LoanScreen(
     selectedTab: Int = 0,
     onTabChange: (Int) -> Unit = {}
 ) {
-    
     Column(modifier = Modifier.fillMaxSize()) {
         TabRow(selectedTabIndex = selectedTab) {
             Tab(selected = selectedTab == 0, onClick = { onTabChange(0) }, text = { Text("Lent (Assets)") })
             Tab(selected = selectedTab == 1, onClick = { onTabChange(1) }, text = { Text("Borrowed (Debts)") })
         }
 
-        val filteredLoans = loans.filter { 
-            if (selectedTab == 0) it.type == LoanType.LEND else it.type == LoanType.BORROW 
+        val sortedLoans = remember(loansWithTransactions, selectedTab) {
+            loansWithTransactions
+                .filter {
+                    if (selectedTab == 0) it.loan.type == LoanType.LEND else it.loan.type == LoanType.BORROW
+                }
+                .sortedByDescending { it.remainingBalance }
         }
-        
-        // Sort by Balance (Due Amount) Descending
-        val sortedLoansWithBalance = filteredLoans.map { loan ->
-            val loanExpenses = expenses.filter { it.loanId == loan.id }
-            val sumExpense = loanExpenses.filter { it.transactionType == TransactionType.EXPENSE }.sumOf { it.amount }
-            val sumIncome = loanExpenses.filter { it.transactionType == TransactionType.INCOME }.sumOf { it.amount }
-            
-            val balance = if (loan.type == LoanType.LEND) {
-                sumExpense - sumIncome
-            } else {
-                sumIncome - sumExpense
-            }
-            Triple(loan, balance, loanExpenses)
-        }.sortedByDescending { it.second }
 
-        if (sortedLoansWithBalance.isEmpty()) {
+        if (sortedLoans.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("No loans found.", color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
@@ -115,24 +104,21 @@ fun LoanScreen(
                 contentPadding = PaddingValues(start = 16.dp, top = 16.dp, end = 16.dp, bottom = 16.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                items(sortedLoansWithBalance) { (loan, balance, transactions) ->
+                items(sortedLoans, key = { it.loan.id }) { loanSummary ->
                     LoanCard(
-                        loan = loan,
-                        balance = balance,
-                        transactions = transactions,
+                        loanSummary = loanSummary,
                         accounts = accounts,
                         currency = currency,
-                        onTransactionClick = { onTransactionClick(loan) },
-                        onEditClick = { onEditLoan(loan) },
-                        onDeleteClick = { deleteTransactions -> onDeleteLoan(loan, deleteTransactions) },
+                        onTransactionClick = { onTransactionClick(loanSummary.loan) },
+                        onEditClick = { onEditLoan(loanSummary) },
+                        onDeleteClick = { deleteTransactions -> onDeleteLoan(loanSummary.loan, deleteTransactions) },
                         onEditTransaction = onEditTransaction,
                         onDeleteTransaction = onDeleteTransaction,
                         onTransactionItemClick = onTransactionItemClick,
-
                         shape = RoundedCornerShape(16.dp),
                         backgroundShape = RoundedCornerShape(17.dp),
-                        isExpanded = expandedIds.contains(loan.id),
-                        onToggleExpand = { onToggleExpand(loan.id) }
+                        isExpanded = expandedIds.contains(loanSummary.loan.id),
+                        onToggleExpand = { onToggleExpand(loanSummary.loan.id) }
                     )
                 }
                 
@@ -159,51 +145,29 @@ fun LoanScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LoanCard(
-    loan: Loan,
-    balance: Double,
-    transactions: List<Expense>,
+    loanSummary: LoanWithTransactions,
     accounts: List<Account>,
     currency: String,
     onTransactionClick: () -> Unit,
     onEditClick: () -> Unit,
     onDeleteClick: (Boolean) -> Unit,
-    onEditTransaction: (Expense) -> Unit,
+    onEditTransaction: (Transaction) -> Unit,
     onDeleteTransaction: (String) -> Unit,
-    onTransactionItemClick: (Expense) -> Unit,
-
+    onTransactionItemClick: (Transaction) -> Unit,
     shape: Shape,
     backgroundShape: Shape,
     isExpanded: Boolean = false,
     onToggleExpand: () -> Unit = {}
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    
-    val initialTransaction = remember(transactions) {
-        transactions.find { it.title.trim().startsWith("New Loan:", ignoreCase = true) }
-    }
-    val isInitialAmountTracked = initialTransaction != null
-
-    // Filter out the initial "New Loan" transaction to prevent double counting/listing
-    // The Initial Amount is already shown in the header row
-    val displayTransactions = remember(transactions) {
-        transactions.filter { !it.title.trim().startsWith("New Loan:", ignoreCase = true) }
-            .sortedWith(compareByDescending<Expense> { it.date }.thenByDescending { it.timestamp })
-    }
-    
-    // Calculate Progress
-    val totalPrincipal = if (loan.type == LoanType.LEND) {
-        loan.amount + displayTransactions.filter { it.transactionType == TransactionType.EXPENSE }.sumOf { it.amount }
-    } else {
-        loan.amount + displayTransactions.filter { it.transactionType == TransactionType.INCOME }.sumOf { it.amount }
-    }
-    
-    val repaid = if (loan.type == LoanType.LEND) {
-        displayTransactions.filter { it.transactionType == TransactionType.INCOME }.sumOf { it.amount }
-    } else {
-        displayTransactions.filter { it.transactionType == TransactionType.EXPENSE }.sumOf { it.amount }
-    }
-    
-    val progress = if (totalPrincipal > 0) (repaid / totalPrincipal).toFloat().coerceIn(0f, 1f) else 0f
+    val loan = loanSummary.loan
+    val balance = loanSummary.remainingBalance
+    val initialTransaction = loanSummary.initialTransaction
+    val isInitialAmountTracked = initialTransaction != null && initialTransaction.accountId != null
+    val displayTransactions = loanSummary.otherTransactions
+    val totalPrincipal = loanSummary.totalPrincipal
+    val progress = loanSummary.progress
+    val initialAmount = loanSummary.initialAmount
     
     // Color Logic
     val barColor = if (loan.type == LoanType.LEND) Color(0xFF10b981) else MaterialTheme.colorScheme.error
@@ -627,7 +591,7 @@ fun LoanCard(
                              }
                          }
                          Text(
-                             "$currency${String.format("%.2f", loan.amount)}",
+                             "$currency${String.format("%.2f", initialAmount)}",
                              style = MaterialTheme.typography.bodyMedium,
                              fontWeight = FontWeight.Bold
                          )
@@ -642,24 +606,27 @@ fun LoanCard(
 @Composable
 fun LoanTransactionItem(
     loan: Loan,
-    transaction: Expense,
+    transaction: Transaction,
     currency: String,
     accounts: List<Account>,
-    onEdit: (Expense) -> Unit,
+    onEdit: (Transaction) -> Unit,
     onDelete: (String) -> Unit,
-    onTransactionClick: (Expense) -> Unit,
+    onTransactionClick: (Transaction) -> Unit,
     shape: Shape = RoundedCornerShape(3.dp),
     backgroundShape: Shape = RoundedCornerShape(4.dp)
 ) {
     val amountColor = if (transaction.transactionType == TransactionType.INCOME) Color(0xFF10b981) else Color(0xFFef4444)
     val label = when {
+        transaction.kind == TransactionKind.LOAN_REPAYMENT -> "Repayment"
+        loan.type == LoanType.LEND && transaction.kind == TransactionKind.LOAN_INCREASE -> "Lent more"
+        loan.type == LoanType.BORROW && transaction.kind == TransactionKind.LOAN_INCREASE -> "Borrowed more"
         loan.type == LoanType.LEND && transaction.transactionType == TransactionType.EXPENSE -> "Lent more"
         loan.type == LoanType.LEND && transaction.transactionType == TransactionType.INCOME -> "Repayment"
         loan.type == LoanType.BORROW && transaction.transactionType == TransactionType.INCOME -> "Borrowed more"
         loan.type == LoanType.BORROW && transaction.transactionType == TransactionType.EXPENSE -> "Repayment"
         else -> "Transaction"
     }
-    val accountName = accounts.find { it.id == transaction.accountId }?.name ?: "Unknown Account"
+    val accountName = accounts.find { it.id == transaction.accountId }?.name ?: "No Account"
     
     // Swipe gesture state
     val density = androidx.compose.ui.platform.LocalDensity.current

@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,17 +40,20 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.h2.wellspend.data.Account
+import com.h2.wellspend.data.AccountFeeConfig
+import com.h2.wellspend.utils.MoneyUtils
+import java.util.Locale
 
 @Composable
 fun FeeSelector(
-    account: Account?,
+    feeConfigs: List<AccountFeeConfig>,
     transactionAmount: Double,
     currency: String,
+    selectedFeeConfigId: String?,
     selectedConfigName: String?,
     currentFeeAmount: String,
     isCustomFee: Boolean,
-    onFeeChanged: (String?, String, Boolean) -> Unit, // configName, amount, isCustom
+    onFeeChanged: (feeConfigId: String?, configName: String?, amount: String, isCustom: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val focusRequester = remember { FocusRequester() }
@@ -62,16 +64,18 @@ fun FeeSelector(
         }
     }
 
-    LaunchedEffect(transactionAmount, selectedConfigName, account) {
-        if (!isCustomFee && selectedConfigName != null && selectedConfigName != "None") {
-            val config = account?.feeConfigs?.find { it.name == selectedConfigName }
+    LaunchedEffect(transactionAmount, selectedFeeConfigId, selectedConfigName, feeConfigs) {
+        if (!isCustomFee && (selectedFeeConfigId != null || selectedConfigName != null)) {
+            val config = feeConfigs.find { it.id == selectedFeeConfigId }
+                ?: feeConfigs.find { it.name.equals(selectedConfigName, ignoreCase = true) }
             if (config != null && config.isPercentage) {
-                val updatedFee = transactionAmount * config.value / 100
-                onFeeChanged(selectedConfigName, String.format("%.2f", updatedFee), false)
+                val updatedFee = MoneyUtils.calculateFee(transactionAmount, config.value, true)
+                onFeeChanged(config.id, config.name, String.format(Locale.US, "%.2f", updatedFee), false)
             }
         }
     }
 
+    val isNoneSelected = !isCustomFee && selectedFeeConfigId == null && selectedConfigName == null
 
     Column(modifier = modifier) {
         Text(
@@ -92,27 +96,35 @@ fun FeeSelector(
                 label = "None",
                 subLabel = "${currency}0.00",
                 icon = Icons.Default.Block,
-                isSelected = selectedConfigName == "None",
-                onClick = { onFeeChanged("None", "0.0", false) }
+                isSelected = isNoneSelected,
+                onClick = { onFeeChanged(null, null, "0.0", false) }
             )
 
             // Preset Options
-            account?.feeConfigs?.forEach { config ->
-                val isSelected = selectedConfigName == config.name
+            feeConfigs.forEach { config ->
+                val isSelected = !isCustomFee && (
+                    (selectedFeeConfigId != null && selectedFeeConfigId == config.id) ||
+                        (selectedFeeConfigId == null && selectedConfigName != null && selectedConfigName.equals(config.name, ignoreCase = true))
+                    )
                 val icon = if (config.isPercentage) Icons.Default.Percent else Icons.Default.AttachMoney
-                
+
                 FeeOptionItem(
                     label = config.name,
                     subLabel = if (config.isPercentage) "${config.value}%" else "$currency${config.value}",
                     icon = icon,
                     isSelected = isSelected,
                     onClick = {
-                        val calculatedFee = if (config.isPercentage) {
-                            (transactionAmount * config.value / 100)
-                        } else {
-                            config.value
-                        }
-                        onFeeChanged(config.name, String.format("%.2f", calculatedFee), false)
+                        val calculatedFee = MoneyUtils.calculateFee(
+                            transactionAmount,
+                            config.value,
+                            config.isPercentage
+                        )
+                        onFeeChanged(
+                            config.id,
+                            config.name,
+                            String.format(Locale.US, "%.2f", calculatedFee),
+                            false
+                        )
                     }
                 )
             }
@@ -130,21 +142,20 @@ fun FeeSelector(
                 isSelected = isCustomFee,
                 onClick = {
                     if (!isCustomFee) {
-                        onFeeChanged("Custom", "", true)
+                        onFeeChanged(null, "Custom", "", true)
                     } else {
                         focusRequester.requestFocus()
                     }
                 }
             )
         }
-        
+
         if (isCustomFee || (currentFeeAmount.toDoubleOrNull() ?: 0.0) > 0) {
             Spacer(modifier = Modifier.height(12.dp))
             OutlinedTextField(
                 value = currentFeeAmount,
-                onValueChange = { 
-                    // When text changes, we switch to Custom mode implicitly
-                    onFeeChanged("Custom", it, true) 
+                onValueChange = {
+                    onFeeChanged(null, "Custom", it, true)
                 },
                 label = { Text("Fee Amount") },
                 modifier = Modifier
@@ -213,9 +224,9 @@ fun FeeOptionItem(
                     fontWeight = FontWeight.Medium,
                     color = contentColor
                 )
-                
+
                 Text(
-                    text = subLabel ?: " ", // Space ensures it takes up line height
+                    text = subLabel ?: " ",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (subLabel != null) contentColor.copy(alpha = 0.8f) else Color.Transparent
                 )

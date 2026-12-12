@@ -59,8 +59,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.h2.wellspend.data.RecurringConfig
+import com.h2.wellspend.data.RecurringConfigWithDetails
 import com.h2.wellspend.data.TransactionType
-import com.h2.wellspend.data.Account
 import com.h2.wellspend.ui.getIconByName
 import com.h2.wellspend.ui.theme.cardBackgroundColor
 import kotlinx.coroutines.launch
@@ -72,22 +72,20 @@ import androidx.compose.ui.unit.sp
 
 @Composable
 fun RecurringConfigScreen(
-    configs: List<RecurringConfig>,
-    accounts: List<Account>,
-    categories: List<com.h2.wellspend.data.Category>,
+    configs: List<RecurringConfigWithDetails>,
     currency: String,
     onEdit: (RecurringConfig) -> Unit,
     onDelete: (String) -> Unit,
+    onToggleActive: (RecurringConfig, Boolean) -> Unit,
     onAdd: () -> Unit,
     onBack: () -> Unit
 ) {
     var showDeleteConfirmation by remember { mutableStateOf(false) }
     var deletingConfigId by remember { mutableStateOf<String?>(null) }
 
-    // Group configs by transaction type
-    val expenseConfigs = configs.filter { it.transactionType == TransactionType.EXPENSE }
-    val incomeConfigs = configs.filter { it.transactionType == TransactionType.INCOME }
-    val transferConfigs = configs.filter { it.transactionType == TransactionType.TRANSFER }
+    val expenseConfigs = configs.filter { it.config.transactionType == TransactionType.EXPENSE }
+    val incomeConfigs = configs.filter { it.config.transactionType == TransactionType.INCOME }
+    val transferConfigs = configs.filter { it.config.transactionType == TransactionType.TRANSFER }
 
     Scaffold(
         floatingActionButton = {
@@ -149,7 +147,7 @@ fun RecurringConfigScreen(
                                 SectionHeader("EXPENSES")
                             }
                         }
-                        itemsIndexed(expenseConfigs, key = { _, config -> config.id }) { index, config ->
+                        itemsIndexed(expenseConfigs, key = { _, item -> item.config.id }) { index, item ->
                             val shape = when {
                                 expenseConfigs.size == 1 -> RoundedCornerShape(16.dp)
                                 index == 0 -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
@@ -165,15 +163,14 @@ fun RecurringConfigScreen(
                             }
 
                             RecurringTransactionItem(
-                                config = config,
-                                accounts = accounts,
-                                categories = categories,
+                                item = item,
                                 currency = currency,
-                                onEdit = { onEdit(config) },
+                                onEdit = { onEdit(item.config) },
                                 onDelete = {
-                                    deletingConfigId = config.id
+                                    deletingConfigId = item.config.id
                                     showDeleteConfirmation = true
                                 },
+                                onToggleActive = { onToggleActive(item.config, !item.config.isActive) },
                                 shape = shape,
                                 backgroundShape = backgroundShape,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 1.dp)
@@ -189,7 +186,7 @@ fun RecurringConfigScreen(
                                 SectionHeader("INCOME")
                             }
                         }
-                        itemsIndexed(incomeConfigs, key = { _, config -> config.id }) { index, config ->
+                        itemsIndexed(incomeConfigs, key = { _, item -> item.config.id }) { index, item ->
                             val shape = when {
                                 incomeConfigs.size == 1 -> RoundedCornerShape(16.dp)
                                 index == 0 -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
@@ -205,15 +202,14 @@ fun RecurringConfigScreen(
                             }
 
                             RecurringTransactionItem(
-                                config = config,
-                                accounts = accounts,
-                                categories = categories,
+                                item = item,
                                 currency = currency,
-                                onEdit = { onEdit(config) },
+                                onEdit = { onEdit(item.config) },
                                 onDelete = {
-                                    deletingConfigId = config.id
+                                    deletingConfigId = item.config.id
                                     showDeleteConfirmation = true
                                 },
+                                onToggleActive = { onToggleActive(item.config, !item.config.isActive) },
                                 shape = shape,
                                 backgroundShape = backgroundShape,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 1.dp)
@@ -229,7 +225,7 @@ fun RecurringConfigScreen(
                                 SectionHeader("TRANSFERS")
                             }
                         }
-                        itemsIndexed(transferConfigs, key = { _, config -> config.id }) { index, config ->
+                        itemsIndexed(transferConfigs, key = { _, item -> item.config.id }) { index, item ->
                             val shape = when {
                                 transferConfigs.size == 1 -> RoundedCornerShape(16.dp)
                                 index == 0 -> RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
@@ -245,15 +241,14 @@ fun RecurringConfigScreen(
                             }
 
                             RecurringTransactionItem(
-                                config = config,
-                                accounts = accounts,
-                                categories = categories,
+                                item = item,
                                 currency = currency,
-                                onEdit = { onEdit(config) },
+                                onEdit = { onEdit(item.config) },
                                 onDelete = {
-                                    deletingConfigId = config.id
+                                    deletingConfigId = item.config.id
                                     showDeleteConfirmation = true
                                 },
+                                onToggleActive = { onToggleActive(item.config, !item.config.isActive) },
                                 shape = shape,
                                 backgroundShape = backgroundShape,
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 1.dp)
@@ -300,31 +295,32 @@ fun RecurringConfigScreen(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun RecurringTransactionItem(
-    config: RecurringConfig,
-    accounts: List<Account>,
-    categories: List<com.h2.wellspend.data.Category>,
+    item: RecurringConfigWithDetails,
     currency: String,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onToggleActive: () -> Unit,
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(12.dp),
     backgroundShape: Shape = shape
 ) {
-    val sourceAccountName = accounts.find { it.id == config.accountId }?.name ?: "No Account"
-    val targetAccountName = accounts.find { it.id == config.transferTargetAccountId }?.name
-    
+    val config = item.config
+    val categoryObj = item.category
+    val categoryName = categoryObj?.name ?: "Others"
+    val sourceAccountName = item.account?.name ?: "No Account"
+    val targetAccountName = item.transferTargetAccount?.name
+
     val isIncome = config.transactionType == TransactionType.INCOME
     val isTransfer = config.transactionType == TransactionType.TRANSFER
-    
-    // Display text for description
+
     val displayDesc = when {
         isTransfer && targetAccountName != null -> "Transfer: $sourceAccountName → $targetAccountName"
         isTransfer -> "Transfer: $sourceAccountName → ?"
         config.title.isNotEmpty() -> {
-            val prefix = if (isIncome) "Income" else config.category
+            val prefix = if (isIncome) "Income" else categoryName
             "$prefix: ${config.title}"
         }
-        else -> if (isIncome) "Income" else config.category
+        else -> if (isIncome) "Income" else categoryName
     }
     
     val nextDue = try {
@@ -458,11 +454,10 @@ fun RecurringTransactionItem(
             verticalAlignment = Alignment.CenterVertically
         ) {
             // Icon
-            val categoryObj = categories.find { it.name == config.category }
             val transactionIcon = when {
                 isIncome -> Icons.Default.AttachMoney
                 isTransfer -> Icons.AutoMirrored.Filled.CompareArrows
-                else -> getIconByName(categoryObj?.iconName ?: config.category)
+                else -> getIconByName(categoryObj?.iconName ?: "Label")
             }
             
             val iconTint = when {
@@ -505,13 +500,17 @@ fun RecurringTransactionItem(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f))
+                            .background(
+                                if (config.isActive) MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                                else MaterialTheme.colorScheme.error.copy(alpha = 0.12f)
+                            )
+                            .clickable { onToggleActive() }
                             .padding(horizontal = 6.dp, vertical = 2.dp)
                     ) {
-                         Text(
-                            frequencyStr,
+                        Text(
+                            if (config.isActive) frequencyStr else "Paused",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = if (config.isActive) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
                             fontWeight = FontWeight.Bold
                         )
                     }

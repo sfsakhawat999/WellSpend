@@ -57,8 +57,6 @@ import com.h2.wellspend.ui.components.CategoryDialog
 
 import androidx.compose.material.icons.filled.Edit
 
-private val SYSTEM_CATEGORY_NAMES = setOf("Others", "Loan", "TransactionFee", "BalanceAdjustment")
-
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun CategoryManagementScreen(
@@ -178,8 +176,8 @@ fun CategoryManagementScreen(
         AlertDialog(
             onDismissRequest = { categoryToDelete = null },
             title = { Text("Delete Category") },
-            text = { 
-                Text("Are you sure you want to delete '${categoryToDelete?.name}'? This may affect existing transactions.") 
+            text = {
+                Text("Are you sure you want to delete '${categoryToDelete?.name}'? Existing expenses and recurring rules in this category will be moved to 'Others', and its budget will be removed.")
             },
             confirmButton = {
                 TextButton(
@@ -221,7 +219,7 @@ fun CategoryItem(
     val offsetX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     
-    val isSystemCategory = category.isSystem || SYSTEM_CATEGORY_NAMES.contains(category.name)
+    val isSystemCategory = category.isInternalSystem
     val maxSwipeLeft = if (isSystemCategory) 0f else -actionWidthPx
 
     // Reset swipe when entering reorder mode
@@ -370,7 +368,7 @@ fun CategoryItem(
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.SemiBold
                         )
-                        if (category.isSystem || SYSTEM_CATEGORY_NAMES.contains(category.name)) {
+                        if (category.isInternalSystem) {
                            Spacer(modifier = Modifier.height(4.dp))
                            Text(
                                 text = "System Default",

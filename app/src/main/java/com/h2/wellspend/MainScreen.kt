@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.animation.AnimatedVisibility
-import com.h2.wellspend.data.Loan
 import androidx.compose.animation.ExperimentalAnimationApi
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -35,6 +34,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -72,7 +72,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
@@ -108,9 +107,20 @@ import androidx.compose.ui.platform.LocalView
 import android.app.Activity
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.h2.wellspend.data.Account
+import com.h2.wellspend.data.AccountWithFeeConfigs
+import com.h2.wellspend.data.Budget
 import com.h2.wellspend.data.Category
+import com.h2.wellspend.data.Loan
+import com.h2.wellspend.data.LoanType
+import com.h2.wellspend.data.LoanWithTransactions
+import com.h2.wellspend.data.RecurringConfig
+import com.h2.wellspend.data.RecurringFrequency
 import com.h2.wellspend.data.SystemCategory
+import com.h2.wellspend.data.TimeRange
+import com.h2.wellspend.data.Transaction
+import com.h2.wellspend.data.TransactionType
 import com.h2.wellspend.ui.CategoryColors
+import com.h2.wellspend.ui.components.BudgetInputScreen
 import com.h2.wellspend.ui.components.TransactionForm
 import com.h2.wellspend.ui.components.DateSelector
 import com.h2.wellspend.ui.components.ChartData
@@ -119,9 +129,8 @@ import com.h2.wellspend.ui.components.ExpenseList
 import com.h2.wellspend.ui.components.FinancialReport
 import com.h2.wellspend.ui.AccountScreen
 import com.h2.wellspend.ui.components.GroupingMode
-import com.h2.wellspend.data.Expense
-import com.h2.wellspend.data.TimeRange
 import com.h2.wellspend.utils.DateUtils
+import com.h2.wellspend.utils.MoneyUtils
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -161,7 +170,6 @@ import androidx.compose.material.icons.filled.Update
 
 import com.h2.wellspend.ui.components.LoanScreen
 import com.h2.wellspend.ui.components.RecurringConfigScreen
-import com.h2.wellspend.data.Budget
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.draggable
@@ -191,8 +199,9 @@ fun MainScreen(
     updateViewModel: UpdateViewModel = viewModel()
 ) {
     var currentDate by remember { mutableStateOf(LocalDate.now()) }
-    var expenseToEdit by remember { mutableStateOf<Expense?>(null) }
-    var defaultTransactionType by remember { mutableStateOf<com.h2.wellspend.data.TransactionType?>(null) }
+    var transactionToEdit by remember { mutableStateOf<Transaction?>(null) }
+    var editingRecurringConfig by remember { mutableStateOf<RecurringConfig?>(null) }
+    var defaultTransactionType by remember { mutableStateOf<TransactionType?>(null) }
     val listState = rememberLazyListState()
     val homeListState = rememberLazyListState()
     val incomeListState = rememberLazyListState()
@@ -236,24 +245,30 @@ fun MainScreen(
     var showUpdateScreen by remember { mutableStateOf(false) }
     var isRecurringConfigMode by remember { mutableStateOf(false) }
 
-    var loanTransactionToEdit by remember { mutableStateOf<Expense?>(null) }
-    var recurringFrequencyToEdit by remember { mutableStateOf<com.h2.wellspend.data.RecurringFrequency?>(null) }
-    var transactionToPreview by remember { mutableStateOf<Expense?>(null) }
-    
-    // Account Input State: Wrapper to handle "Add" (null content) vs "Edit" (account content)
-    // If showAccountInput is true, we show the screen. The content depends on accountToEdit.
+    var loanTransactionToEdit by remember { mutableStateOf<Transaction?>(null) }
+    var recurringFrequencyToEdit by remember { mutableStateOf<RecurringFrequency?>(null) }
+    var previewTransactionId by remember { mutableStateOf<String?>(null) }
+
     var showAccountInput by remember { mutableStateOf(false) }
-    var accountToEdit by remember { mutableStateOf<Account?>(null) }
+    var accountToEdit by remember { mutableStateOf<AccountWithFeeConfigs?>(null) }
+
+    var showBudgetInput by remember { mutableStateOf(false) }
+    var budgetToEdit by remember { mutableStateOf<Budget?>(null) }
 
     // Data
-    val expenses by viewModel.expenses.collectAsState(initial = emptyList())
+    val expenses by viewModel.transactions.collectAsState(initial = emptyList())
     val budgets by viewModel.budgets.collectAsState(initial = emptyList())
+    val budgetsWithCategory by viewModel.budgetsWithCategory.collectAsState(initial = emptyList())
     val currency by viewModel.currency.collectAsState(initial = "$")
-    val usedCategoryNames by viewModel.usedCategoryNames.collectAsState(initial = emptySet())
+    val existingCategoryNames by viewModel.existingCategoryNames.collectAsState(initial = emptySet())
     val themeMode by viewModel.themeMode.collectAsState(initial = "SYSTEM")
     val dynamicColor by viewModel.dynamicColor.collectAsState(initial = false)
+    val accountsWithFees by viewModel.accountsWithFeeConfigs.collectAsState(initial = emptyList())
     val accounts by viewModel.accounts.collectAsState(initial = emptyList())
+    val loansWithTransactions by viewModel.loansWithTransactions.collectAsState(initial = emptyList())
     val loans by viewModel.loans.collectAsState(initial = emptyList())
+    val totalDue by viewModel.totalDue.collectAsState(initial = 0.0)
+    val debtAmount by viewModel.debtAmount.collectAsState(initial = 0.0)
     val balances by viewModel.accountBalances.collectAsState(initial = emptyMap())
     val excludeLoanTransactions by viewModel.excludeLoanTransactions.collectAsState()
     val showAccountsOnHomepage by viewModel.showAccountsOnHomepage.collectAsState()
@@ -262,36 +277,24 @@ fun MainScreen(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchFilter by viewModel.searchFilter.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState(initial = emptyList())
-    val recurringConfigs by viewModel.recurringConfigs.collectAsState(initial = emptyList())
+    val recurringConfigsWithDetails by viewModel.recurringConfigsWithDetails.collectAsState(initial = emptyList())
     val groupIncomeByAccount by viewModel.groupIncomeByAccount.collectAsState()
     val startOfWeek by viewModel.startOfWeek.collectAsState()
-    
-    // Update State
+
+    val transactionToPreview = remember(previewTransactionId, expenses) {
+        previewTransactionId?.let { id -> expenses.find { it.id == id } }
+    }
+
     val updateState by updateViewModel.updateState.collectAsState()
     val isUpdateAvailable = updateState is UpdateState.Available
 
-    
-    // Grouping State for Expenses (Hoisted)
     var expenseGroupingMode by remember { mutableStateOf(GroupingMode.CATEGORY) }
-
-    // Hoisted States for Sub-screens
-    // Budgets
-    val localBudgetLimits = remember { mutableStateMapOf<Category, String>() }
-    LaunchedEffect(showBudgets, budgets) {
-        if (showBudgets) {
-            // Reset/Init draft logic when opening
-            viewModel.categoryOrder.value.forEach { cat ->
-                val existing = budgets.find { it.category == cat.id } ?: budgets.find { it.category == cat.name }
-                localBudgetLimits[cat] = existing?.limitAmount?.toString() ?: ""
-            }
-        }
-    }
 
     // Loans
     var isCreatingLoan by remember { mutableStateOf(false) }
-    var newLoanType by remember { mutableStateOf(com.h2.wellspend.data.LoanType.LEND) }
-    var editingLoan by remember { mutableStateOf<com.h2.wellspend.data.Loan?>(null) }
-    var loanForTransaction by remember { mutableStateOf<com.h2.wellspend.data.Loan?>(null) }
+    var newLoanType by remember { mutableStateOf(LoanType.LEND) }
+    var editingLoan by remember { mutableStateOf<LoanWithTransactions?>(null) }
+    var loanForTransaction by remember { mutableStateOf<Loan?>(null) }
 
     // Monthly Report
     var showReportCompareDialog by remember { mutableStateOf(false) }
@@ -311,13 +314,14 @@ fun MainScreen(
         isDataLoaded = true
     }
 
-    val canNavigateBack = showAddExpense || showReport || showBudgets || showSettings || showTransfers || showLoans || showRecurringConfigs || showCategoryManagement || showAccountInput || loanTransactionToEdit != null || transactionToPreview != null || currentScreen != Screen.HOME || (showLoans && (isCreatingLoan || editingLoan != null || loanForTransaction != null)) || showSearch || showUpdateScreen
+    val canNavigateBack = showAddExpense || showReport || showBudgets || showBudgetInput || showSettings || showTransfers || showLoans || showRecurringConfigs || showCategoryManagement || showAccountInput || loanTransactionToEdit != null || transactionToPreview != null || currentScreen != Screen.HOME || (showLoans && (isCreatingLoan || editingLoan != null || loanForTransaction != null)) || showSearch || showUpdateScreen
     androidx.activity.compose.BackHandler(enabled = canNavigateBack) {
         when {
             loanTransactionToEdit != null -> loanTransactionToEdit = null
-            showAddExpense -> { showAddExpense = false; defaultTransactionType = null }
+            showAddExpense -> { showAddExpense = false; defaultTransactionType = null; editingRecurringConfig = null }
             showAccountInput -> { showAccountInput = false; accountToEdit = null }
-            transactionToPreview != null -> transactionToPreview = null
+            showBudgetInput -> { showBudgetInput = false; budgetToEdit = null }
+            transactionToPreview != null -> previewTransactionId = null
             showReport -> showReport = false
             showBudgets -> showBudgets = false
             showSettings -> showSettings = false
@@ -345,118 +349,133 @@ fun MainScreen(
 
     val filteredTransactions = remember(expenses, currentDate, timeRange, startOfWeek, customDateRange) {
         DateUtils.filterByTimeRange(expenses, currentDate, timeRange, startOfWeek, customDateRange)
-            .sortedWith(compareByDescending<Expense> { it.date }.thenByDescending { it.timestamp })
+            .sortedWith(
+                compareByDescending<Transaction> { it.date }
+                    .thenByDescending { it.time ?: "" }
+                    .thenByDescending { it.createdAt }
+            )
     }
 
-    // Calculate Total Spend: (All Expenses Base Amount) + (All Fees from any transaction type)
-    // AND optionally excluding ALL loan transactions if setting is enabled
-    val validTransactions = filteredTransactions.filter { transaction ->
-        val isExcludedLoan = excludeLoanTransactions && transaction.loanId != null
-        !isExcludedLoan
+    // SQL-backed total balance up to the end of the selected period (fixes missing startOfWeek/customDateRange!)
+    val rangeEndDate = remember(currentDate, timeRange, startOfWeek, customDateRange) {
+        DateUtils.getEndOfRange(currentDate, timeRange, startOfWeek, customDateRange)
     }
-    
-    //Valid Transaction Amount + All Fees
-    val totalSpend = validTransactions.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }.sumOf { it.amount } + 
-                     filteredTransactions.sumOf { it.feeAmount }
+    val rangeEndBalanceFlow = remember(rangeEndDate) {
+        viewModel.getTotalBalanceUpToDate(rangeEndDate)
+    }
+    val rangeEndBalance by rangeEndBalanceFlow.collectAsState(initial = 0.0)
 
-    // For Chart: Only include explicitly categorized EXPENSES (exclude Income/Transfer base amounts)
-    val expensesByCat = validTransactions
-        .filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }
-        .groupBy { it.category }
-        
-    // Calculate Data based on Grouping Mode
+    // Consistent loan exclusion (applies to BOTH base amounts AND fees!)
+    val validTransactions = remember(filteredTransactions, excludeLoanTransactions) {
+        if (excludeLoanTransactions) {
+            filteredTransactions.filter { !it.isLoanTransaction }
+        } else {
+            filteredTransactions
+        }
+    }
+
+    val totalFees = remember(validTransactions) {
+        MoneyUtils.sum(validTransactions.map { it.feeAmount })
+    }
+    val totalSpend = remember(validTransactions, totalFees) {
+        MoneyUtils.sum(
+            validTransactions
+                .filter { it.transactionType == TransactionType.EXPENSE }
+                .map { it.amount } + listOf(totalFees)
+        )
+    }
+
+    val othersCategoryId = remember(allCategories) {
+        allCategories.find { it.systemKey == SystemCategory.Others.name }?.id ?: SystemCategory.Others.name
+    }
+    val expensesByCat = remember(validTransactions, othersCategoryId) {
+        validTransactions
+            .filter { it.transactionType == TransactionType.EXPENSE }
+            .groupBy { it.categoryId ?: othersCategoryId }
+    }
+
     val accountColors = listOf(
-        Color(0xFF4CAF50), Color(0xFF2196F3), Color(0xFFFFC107), Color(0xFFE91E63), 
+        Color(0xFF4CAF50), Color(0xFF2196F3), Color(0xFFFFC107), Color(0xFFE91E63),
         Color(0xFF9C27B0), Color(0xFF00BCD4), Color(0xFF8BC34A), Color(0xFFFF5722),
         Color(0xFF795548), Color(0xFF607D8B)
     )
     val expenseChartDataList = if (expenseGroupingMode == GroupingMode.ACCOUNT) {
-        val expensesByAccount = validTransactions
-             .groupBy { it.accountId } // Group ALL transactions to capture fees
-        
-        expensesByAccount.map { (accountId, list) ->
-            // Sum = Base Amount of EXPENSES + Fee Amount of ALL items
-            val expenseAmount = list.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }.sumOf { it.amount }
-            val feeAmount = list.sumOf { it.feeAmount }
-            val totalValue = expenseAmount + feeAmount
-            
+        val expensesByAccount = validTransactions.groupBy { it.accountId }
+
+        expensesByAccount.mapNotNull { (accountId, list) ->
+            val expenseAmount = MoneyUtils.sum(
+                list.filter { it.transactionType == TransactionType.EXPENSE }.map { it.amount }
+            )
+            val feeAmount = MoneyUtils.sum(list.map { it.feeAmount })
+            val totalValue = MoneyUtils.round(expenseAmount + feeAmount)
+
             if (totalValue > 0) {
-                 val account = accounts.find { it.id == accountId }
-                 if (account != null) {
-                      val colorIndex = kotlin.math.abs(account.id.hashCode()) % accountColors.size
-                      ChartData(
-                         name = account.name,
-                         value = totalValue,
-                         color = accountColors[colorIndex]
-                      )
-                 } else {
-                      ChartData(
-                         name = "Unassigned",
-                         value = totalValue,
-                         color = CategoryColors[SystemCategory.Others] ?: Color.Gray
-                      )
-                 }
+                val account = accounts.find { it.id == accountId }
+                if (account != null) {
+                    val colorIndex = kotlin.math.abs(account.id.hashCode()) % accountColors.size
+                    ChartData(
+                        name = account.name,
+                        value = totalValue,
+                        color = accountColors[colorIndex]
+                    )
+                } else {
+                    ChartData(
+                        name = "Unassigned",
+                        value = totalValue,
+                        color = CategoryColors[SystemCategory.Others] ?: Color.Gray
+                    )
+                }
             } else null
-        }.filterNotNull().toMutableList()
+        }.toMutableList()
     } else {
-        expensesByCat.map { (cat, list) ->
-            val categoryObj = allCategories.find { it.id == cat } ?: allCategories.find { it.name == cat }
+        expensesByCat.map { (catId, list) ->
+            val categoryObj = allCategories.find { it.id == catId }
             ChartData(
-                name = categoryObj?.name ?: cat,
-                value = list.sumOf { it.amount }, // Fees are handled separately
-                color = categoryObj?.let { Color(it.color) } 
-                    ?: CategoryColors[SystemCategory.Others] 
+                name = categoryObj?.name ?: catId,
+                value = MoneyUtils.sum(list.map { it.amount }),
+                color = categoryObj?.let { Color(it.color) }
+                    ?: CategoryColors[SystemCategory.Others]
                     ?: Color.Gray
             )
         }.toMutableList()
     }
 
-    // Add ALL fees (from Income, Transfer, and Expense) as a single "Transaction Fee" slice
-    // ONLY if NOT in Account mode (since they are merged into accounts there)
-    val totalFees = filteredTransactions.sumOf { it.feeAmount }
     if (totalFees > 0 && expenseGroupingMode != GroupingMode.ACCOUNT) {
-        val txFeeCat = allCategories.find { it.name == SystemCategory.TransactionFee.name }
+        val txFeeCat = allCategories.find { it.systemKey == SystemCategory.TransactionFee.name }
         expenseChartDataList.add(
             ChartData(
                 name = "TrxFee",
                 value = totalFees,
-                color = txFeeCat?.let { Color(it.color) } 
-                    ?: CategoryColors[SystemCategory.TransactionFee] 
+                color = txFeeCat?.let { Color(it.color) }
+                    ?: CategoryColors[SystemCategory.TransactionFee]
                     ?: Color.Gray
             )
         )
     }
     val expenseChartData = expenseChartDataList.sortedByDescending { it.value }
 
-    // Income Chart Data (Grouped by Account)
-
-    
-    
-    val validIncomes = validTransactions.filter { it.transactionType == com.h2.wellspend.data.TransactionType.INCOME }
+    val validIncomes = validTransactions.filter { it.transactionType == TransactionType.INCOME }
     val incomesByAccount = validIncomes.groupBy { it.accountId }
 
-
-
-    val incomeChartData = incomesByAccount.mapNotNull { (accountId, list) ->
+    val incomeChartData = incomesByAccount.map { (accountId, list) ->
         val account = accounts.find { it.id == accountId }
         if (account != null) {
-             val colorIndex = kotlin.math.abs(account.id.hashCode()) % accountColors.size
-             ChartData(
+            val colorIndex = kotlin.math.abs(account.id.hashCode()) % accountColors.size
+            ChartData(
                 name = account.name,
-                value = list.sumOf { it.amount },
+                value = MoneyUtils.sum(list.map { it.amount }),
                 color = accountColors[colorIndex]
-             )
+            )
         } else {
-             // Handle deleted accounts or nulls if needed, for now skip or group as "Unknown"
-             ChartData(
+            ChartData(
                 name = "Unknown Account",
-                value = list.sumOf { it.amount },
+                value = MoneyUtils.sum(list.map { it.amount }),
                 color = Color.Gray
-             )
-        } 
+            )
+        }
     }.sortedByDescending { it.value }
-    
-    val totalIncomeAmount = incomeChartData.sumOf { it.value }
+
+    val totalIncomeAmount = MoneyUtils.sum(incomeChartData.map { it.value })
 
 
     val context = LocalContext.current
@@ -475,23 +494,26 @@ fun MainScreen(
         }
     }
 
-    val isBottomBarVisible = !showAddExpense && !showReport && !showBudgets && !showSettings && !showTransfers && !showLoans && !showAccountInput && !showCategoryManagement && loanTransactionToEdit == null && !showSearch && !showRecurringConfigs && transactionToPreview == null && !showUpdateScreen
+    val isBottomBarVisible = !showAddExpense && !showReport && !showBudgets && !showBudgetInput && !showSettings && !showTransfers && !showLoans && !showAccountInput && !showCategoryManagement && loanTransactionToEdit == null && !showSearch && !showRecurringConfigs && transactionToPreview == null && !showUpdateScreen
 
 
     // Cache states for exit animations to prevent layout shifts
-    var lastExpenseToEdit by remember { mutableStateOf<Expense?>(null) }
-    if (showAddExpense) lastExpenseToEdit = expenseToEdit
+    var lastTransactionToEdit by remember { mutableStateOf<Transaction?>(null) }
+    if (showAddExpense) lastTransactionToEdit = transactionToEdit
 
-    var lastAccountToEdit by remember { mutableStateOf<Account?>(null) }
+    var lastAccountToEdit by remember { mutableStateOf<AccountWithFeeConfigs?>(null) }
     if (showAccountInput) lastAccountToEdit = accountToEdit
 
-    var lastLoanTransactionToEdit by remember { mutableStateOf<Expense?>(null) }
+    var lastBudgetToEdit by remember { mutableStateOf<Budget?>(null) }
+    if (showBudgetInput) lastBudgetToEdit = budgetToEdit
+
+    var lastLoanTransactionToEdit by remember { mutableStateOf<Transaction?>(null) }
     if (loanTransactionToEdit != null) lastLoanTransactionToEdit = loanTransactionToEdit
 
     var lastLoanForTransaction by remember { mutableStateOf<Loan?>(null) }
     if (loanForTransaction != null) lastLoanForTransaction = loanForTransaction
-    
-    var lastEditingLoan by remember { mutableStateOf<Loan?>(null) }
+
+    var lastEditingLoan by remember { mutableStateOf<LoanWithTransactions?>(null) }
     if (isCreatingLoan || editingLoan != null) lastEditingLoan = editingLoan
 
 
@@ -519,6 +541,7 @@ fun MainScreen(
                 showRecurringConfigs -> "OVERLAY_RECURRING_CONFIGS"
                 
                 showReport -> "OVERLAY_REPORT"
+                showBudgetInput -> "OVERLAY_BUDGET_INPUT"
                 showBudgets -> "OVERLAY_BUDGETS"
                 showSettings -> "OVERLAY_SETTINGS"
                 showTransfers -> "OVERLAY_TRANSFERS"
@@ -541,6 +564,9 @@ fun MainScreen(
                     val isPush = when {
                         // 1. Enter Loan Sub-screen from Loan List
                         isLoanSubScreenTarget && initialState == "OVERLAY_LOANS_LIST" -> true
+
+                        // 1b. Enter Budget Input from Budgets List
+                        targetState == "OVERLAY_BUDGET_INPUT" && initialState == "OVERLAY_BUDGETS" -> true
                         
                         // 2. Enter Preview (from anywhere BUT NOT BACK FROM EDIT)
                         targetState == "OVERLAY_PREVIEW" && !(initialState == "OVERLAY_ADD" || initialState == "OVERLAY_EDIT_LOAN_TRANSACTION" || initialState == "OVERLAY_ACCOUNT_INPUT") -> true
@@ -557,6 +583,9 @@ fun MainScreen(
                     val isPop = when {
                         // 1. Exit Loan Sub-screen back to Loan List
                         isLoanSubScreenInitial && targetState == "OVERLAY_LOANS_LIST" -> true
+
+                        // 1b. Exit Budget Input back to Budgets List
+                        initialState == "OVERLAY_BUDGET_INPUT" && targetState == "OVERLAY_BUDGETS" -> true
                         
                         // 2. Exit Preview (Back)
                         initialState == "OVERLAY_PREVIEW" && !(targetState == "OVERLAY_ADD" || targetState == "OVERLAY_EDIT_LOAN_TRANSACTION" || targetState == "OVERLAY_ACCOUNT_INPUT") -> true
@@ -587,9 +616,10 @@ fun MainScreen(
                 Column(modifier = Modifier.fillMaxSize()) {
                     val title = when(state) {
                         "OVERLAY_PREVIEW" -> "Transaction Details"
-                        "OVERLAY_ADD" -> if(lastExpenseToEdit != null) "Edit Expense" else "Add Expense"
+                        "OVERLAY_ADD" -> if(lastTransactionToEdit != null) "Edit Expense" else "Add Expense"
                         "OVERLAY_REPORT" -> "Financial Report"
                         "OVERLAY_BUDGETS" -> "Budgets"
+                        "OVERLAY_BUDGET_INPUT" -> if (lastBudgetToEdit != null) "Edit Budget" else "Add Budget"
                         "OVERLAY_SETTINGS" -> "Settings"
                         "OVERLAY_TRANSFERS" -> "Transfers"
                         "OVERLAY_LOANS_ADD" -> "New Loan"
@@ -734,10 +764,11 @@ fun MainScreen(
                                               (state.startsWith("OVERLAY_LOANS_") && state != "OVERLAY_LOANS_LIST"),
                             onBack = {
                                 when(state) {
-                                    "OVERLAY_PREVIEW" -> transactionToPreview = null
+                                    "OVERLAY_PREVIEW" -> previewTransactionId = null
                                     "OVERLAY_EDIT_LOAN_TRANSACTION" -> loanTransactionToEdit = null
                                     "OVERLAY_ACCOUNT_INPUT" -> { showAccountInput = false; accountToEdit = null }
                                     "OVERLAY_REPORT" -> showReport = false
+                                    "OVERLAY_BUDGET_INPUT" -> { showBudgetInput = false; budgetToEdit = null }
                                     "OVERLAY_BUDGETS" -> showBudgets = false
                                     "OVERLAY_SETTINGS" -> showSettings = false
                                     "OVERLAY_TRANSFERS" -> showTransfers = false
@@ -764,21 +795,7 @@ fun MainScreen(
                             actions = {
                                 var showMenu by remember { mutableStateOf(false) }
                                 when(state) {
-                                    "OVERLAY_BUDGETS" -> {
-                                        Button(
-                                            onClick = {
-                                                val newBudgets = localBudgetLimits.mapNotNull { (cat, limitStr) ->
-                                                    val limit = limitStr.toDoubleOrNull()
-                                                    if (limit != null && limit > 0) {
-                                                        com.h2.wellspend.data.Budget(cat.id, limit)
-                                                    } else null
-                                                }
-                                                viewModel.updateBudgets(newBudgets, currency)
-                                                showBudgets = false
-                                            },
-                                            modifier = Modifier.padding(end = 8.dp)
-                                        ) { Text("Save") }
-                                    }
+                                    "OVERLAY_BUDGETS", "OVERLAY_BUDGET_INPUT" -> { /* No Actions */ }
                                     "OVERLAY_REPORT" -> {
                                         IconButton(onClick = { showReportCompareDialog = true }) {
                                             Icon(Icons.AutoMirrored.Filled.CompareArrows, contentDescription = "Compare", tint = MaterialTheme.colorScheme.primary)
@@ -789,9 +806,7 @@ fun MainScreen(
                                         val localContext = androidx.compose.ui.platform.LocalContext.current
                                         IconButton(onClick = {
                                             try {
-                                                 val csvHeader = "Date,Category,Type,Amount,Fee,Title\n"
-                                                 val csvData = reportExpenses.joinToString("\n") { "${it.date},${it.category},${it.transactionType},${it.amount},${it.feeAmount},${it.title}" }
-                                                 val csvContent = csvHeader + csvData
+                                                 val csvContent = viewModel.buildCsvContent(reportExpenses, allCategories, accounts)
                                                  
                                                  val dateString = DateUtils.formatDateForRange(currentDate, timeRange, startOfWeek, customDateRange)
                                                  val safeDateString = dateString.replace(" - ", "_to_").replace(", ", "_").replace(" ", "_")
@@ -877,22 +892,23 @@ fun MainScreen(
                     "OVERLAY_PREVIEW" -> {
                          if (transactionToPreview != null) {
                              com.h2.wellspend.ui.components.TransactionPreviewScreen(
-                                transaction = transactionToPreview!!,
+                                transaction = transactionToPreview,
                                 categories = allCategories,
                                 accounts = accounts,
                                 loans = loans,
                                 currency = currency,
-                                onDismiss = { transactionToPreview = null },
-                                onEdit = { 
+                                onDismiss = { previewTransactionId = null },
+                                onEdit = {
                                     if (it.loanId != null) {
                                         loanTransactionToEdit = it
                                     } else {
-                                        expenseToEdit = it
+                                        transactionToEdit = it
+                                        editingRecurringConfig = null
                                         showAddExpense = true
                                         isRecurringConfigMode = false
                                     }
                                 },
-                                onDelete = { id -> viewModel.deleteExpense(id); transactionToPreview = null }
+                                onDelete = { id -> viewModel.deleteTransaction(id); previewTransactionId = null }
                              )
                          }
                     }
@@ -900,140 +916,117 @@ fun MainScreen(
                         val categoryOrder by viewModel.categoryOrder.collectAsState()
                         TransactionForm(
                             currency = currency,
-                            accounts = accounts,
+                            accounts = accountsWithFees,
                             accountBalances = balances,
                             categories = categoryOrder,
-                            initialExpense = lastExpenseToEdit, // Use cached
+                            initialTransaction = lastTransactionToEdit,
                             initialTransactionType = defaultTransactionType,
                             initialFrequency = recurringFrequencyToEdit,
                             isRecurringConfigMode = isRecurringConfigMode,
-                            onAdd = { amount, desc, cat, date, isRecurring, freq, type, accId, targetAccId, fee, feeName, note ->
+                            onAdd = { amount, desc, cat, date, time, isRecurring, freq, type, accId, targetAccId, fee, feeId, feeName, note ->
                                 if (isRecurringConfigMode) {
-                                    val startDate = LocalDate.parse(date.substring(0, 10))
-                                    val config = com.h2.wellspend.data.RecurringConfig(
-                                        id = lastExpenseToEdit?.id ?: java.util.UUID.randomUUID().toString(),
+                                    val config = RecurringConfig(
+                                        id = editingRecurringConfig?.id ?: java.util.UUID.randomUUID().toString(),
                                         amount = amount,
-                                        category = cat?.name ?: com.h2.wellspend.data.SystemCategory.Others.name,
+                                        categoryId = if (type == TransactionType.EXPENSE) {
+                                            cat?.id ?: SystemCategory.Others.name
+                                        } else null,
                                         title = desc,
                                         note = note,
                                         frequency = freq,
-                                        nextDueDate = date.take(10), // Use selected date as next due date 
+                                        nextDueDate = DateUtils.normalizeDate(date),
                                         transactionType = type,
                                         accountId = accId,
                                         transferTargetAccountId = targetAccId,
                                         feeAmount = fee,
-                                        feeConfigName = feeName
+                                        feeConfigId = feeId,
+                                        feeConfigName = feeName,
+                                        isActive = editingRecurringConfig?.isActive ?: true
                                     )
-                                    viewModel.updateRecurringConfig(config)
-                                    showAddExpense = false
-                                    isRecurringConfigMode = false
-                                } else if (lastExpenseToEdit != null) {
-                                    viewModel.updateExpense(
-                                        id = lastExpenseToEdit!!.id, 
-                                        amount = amount, 
-                                        title = desc, 
-                                        category = cat, 
-                                        date = date, 
-                                        isRecurring = isRecurring, 
-                                        frequency = freq,
+                                    viewModel.upsertRecurringConfig(config)
+                                } else if (lastTransactionToEdit != null) {
+                                    viewModel.updateTransaction(
+                                        original = lastTransactionToEdit!!,
+                                        amount = amount,
+                                        title = desc,
+                                        category = cat,
+                                        date = date,
+                                        time = time,
                                         transactionType = type,
                                         accountId = accId,
                                         targetAccountId = targetAccId,
                                         feeAmount = fee,
+                                        feeConfigId = feeId,
                                         feeConfigName = feeName,
                                         note = note
                                     )
-                                    // Update preview if active
-                                    if (transactionToPreview != null && transactionToPreview!!.id == lastExpenseToEdit!!.id) {
-                                         transactionToPreview = transactionToPreview!!.copy(
-                                            amount = amount,
-                                            title = desc,
-                                            category = cat?.name ?: "",
-                                            date = date,
-                                            accountId = accId,
-                                            feeAmount = fee,
-                                            note = note
-                                         )
-                                    }
                                 } else {
-                                    viewModel.addExpense(
-                                        amount = amount, 
-                                        title = desc, 
-                                        category = cat, 
-                                        date = date, 
-                                        isRecurring = isRecurring, 
+                                    viewModel.addTransaction(
+                                        amount = amount,
+                                        title = desc,
+                                        category = cat,
+                                        date = date,
+                                        time = time,
+                                        isRecurring = isRecurring,
                                         frequency = freq,
                                         transactionType = type,
                                         accountId = accId,
                                         targetAccountId = targetAccId,
                                         feeAmount = fee,
+                                        feeConfigId = feeId,
                                         feeConfigName = feeName,
                                         note = note
                                     )
                                 }
                                 showAddExpense = false
                                 isRecurringConfigMode = false
+                                editingRecurringConfig = null
                                 defaultTransactionType = null
                                 recurringFrequencyToEdit = null
                             },
-                            onCancel = { 
-                                showAddExpense = false; 
-                                isRecurringConfigMode = false; 
-                                defaultTransactionType = null;
-                                recurringFrequencyToEdit = null 
+                            onCancel = {
+                                showAddExpense = false
+                                isRecurringConfigMode = false
+                                editingRecurringConfig = null
+                                defaultTransactionType = null
+                                recurringFrequencyToEdit = null
                             },
-                            onReorder = { viewModel.updateCategoryOrder(it) },
+                            onReorder = { viewModel.updateCategoryOrder(it, isSubset = true) },
                             onAddCategory = { viewModel.addCategory(it) }
                         )
                     }
                     "OVERLAY_EDIT_LOAN_TRANSACTION" -> {
-                        // Edit Loan Transaction Screen
                         if (loanTransactionToEdit != null) {
-                             // We need the LOAN associated with this transaction
-                             // This might be tricky if we don't have it easily. 
-                             // For now, let's find it from the loans list using loanId in transaction
-                             val associatedLoan = loans.find { it.id == loanTransactionToEdit!!.loanId }
-                             
-                             if (associatedLoan != null) {
-                                 com.h2.wellspend.ui.components.EditLoanTransactionDialog(
+                            val associatedLoan = loans.find { it.id == loanTransactionToEdit!!.loanId }
+
+                            if (associatedLoan != null) {
+                                com.h2.wellspend.ui.components.EditLoanTransactionDialog(
                                     initialTransaction = loanTransactionToEdit!!,
                                     loan = associatedLoan,
-                                    accounts = accounts,
+                                    accounts = accountsWithFees,
                                     accountBalances = balances,
                                     currency = currency,
-                                    onSave = { amt, desc, accId, fee, feeName, date, note ->
-                                        viewModel.updateExpense(
-                                            id = loanTransactionToEdit!!.id,
+                                    onSave = { amt, desc, accId, fee, feeId, feeName, date, note ->
+                                        viewModel.updateTransaction(
+                                            original = loanTransactionToEdit!!,
                                             amount = amt,
                                             title = desc,
-                                            category = allCategories.find { it.name == com.h2.wellspend.data.SystemCategory.Loan.name }, // Preserve Loan category
+                                            category = allCategories.find { it.systemKey == SystemCategory.Loan.name },
                                             date = date,
-                                            isRecurring = false,
-                                            frequency = com.h2.wellspend.data.RecurringFrequency.WEEKLY, // Dummy value when not recurring
+                                            time = loanTransactionToEdit!!.time,
                                             transactionType = loanTransactionToEdit!!.transactionType,
                                             accountId = accId,
                                             targetAccountId = null,
                                             feeAmount = fee,
+                                            feeConfigId = feeId,
                                             feeConfigName = feeName,
-                                            loanId = loanTransactionToEdit!!.loanId,
                                             note = note
                                         )
-                                        // Update preview if active
-                                        if (transactionToPreview != null && transactionToPreview!!.id == loanTransactionToEdit!!.id) {
-                                             transactionToPreview = transactionToPreview!!.copy(
-                                                amount = amt,
-                                                title = desc,
-                                                date = date,
-                                                accountId = accId,
-                                                feeAmount = fee,
-                                                note = note
-                                             )
-                                        }
                                         loanTransactionToEdit = null
                                     }
-                                 )
-                             }
-                         }
+                                )
+                            }
+                        }
                     }
                     "OVERLAY_REPORT" -> {
                         FinancialReport(
@@ -1057,12 +1050,39 @@ fun MainScreen(
                         )
                     }
                     "OVERLAY_BUDGETS" -> {
-                         val categories by viewModel.categoryOrder.collectAsState()
-                         BudgetScreen(
-                            categories = categories,
+                        BudgetScreen(
+                            budgetsWithCategory = budgetsWithCategory,
+                            transactions = expenses,
+                            categories = allCategories,
                             currency = currency,
-                            draftBudgets = localBudgetLimits
-                         )
+                            excludeLoanTransactions = excludeLoanTransactions,
+                            startOfWeek = startOfWeek,
+                            onAddBudget = {
+                                budgetToEdit = null
+                                showBudgetInput = true
+                            },
+                            onEditBudget = { budget ->
+                                budgetToEdit = budget
+                                showBudgetInput = true
+                            },
+                            onDeleteBudget = { id ->
+                                viewModel.deleteBudget(id)
+                            }
+                        )
+                    }
+                    "OVERLAY_BUDGET_INPUT" -> {
+                        BudgetInputScreen(
+                            initialBudget = lastBudgetToEdit,
+                            existingBudgets = budgets,
+                            categories = allCategories,
+                            currency = currency,
+                            startOfWeek = startOfWeek,
+                            onSave = { budget ->
+                                viewModel.saveBudget(budget)
+                                showBudgetInput = false
+                                budgetToEdit = null
+                            }
+                        )
                     }
                     "OVERLAY_TRANSFERS" -> {
                         TransferListScreen(
@@ -1075,28 +1095,27 @@ fun MainScreen(
                             expenses = filteredTransactions,
                             accounts = accounts,
                             currency = currency,
-
-                            onDelete = { viewModel.deleteExpense(it) },
-                            onEdit = { 
-                                expenseToEdit = it
+                            onDelete = { viewModel.deleteTransaction(it) },
+                            onEdit = {
+                                transactionToEdit = it
+                                editingRecurringConfig = null
                                 showAddExpense = true
                             },
-                            onTransactionClick = { transactionToPreview = it },
+                            onTransactionClick = { previewTransactionId = it.id },
                             startOfWeek = startOfWeek,
                             state = transferListState
                         )
-
                     }
                     "OVERLAY_LOANS_TRANSACTION" -> {
-                        val loan = lastLoanForTransaction // Use cached
+                        val loan = lastLoanForTransaction
                         if (loan != null) {
                             com.h2.wellspend.ui.components.AddLoanTransactionScreen(
                                 loan = loan,
-                                accounts = accounts,
+                                accounts = accountsWithFees,
                                 accountBalances = balances,
                                 currency = currency,
-                                onSave = { amount, isPayment, accId, fee, feeName, date, note ->
-                                    viewModel.addLoanTransaction(loan.id, loan.name, amount, isPayment, accId, loan.type, fee, feeName, date, note)
+                                onSave = { amount, isPayment, accId, fee, feeId, feeName, date, note ->
+                                    viewModel.addLoanTransaction(loan.id, loan.name, amount, isPayment, accId, loan.type, fee, feeId, feeName, date, note)
                                     loanForTransaction = null
                                 }
                             )
@@ -1104,54 +1123,50 @@ fun MainScreen(
                     }
                     "OVERLAY_LOANS_ADD", "OVERLAY_LOANS_EDIT" -> {
                         com.h2.wellspend.ui.components.LoanInputScreen(
-                            initialLoan = lastEditingLoan, // Use cached
-                            accounts = accounts,
+                            initialLoanSummary = lastEditingLoan,
+                            accounts = accountsWithFees,
                             accountBalances = balances,
                             currency = currency,
-                            selectedType = lastEditingLoan?.type ?: newLoanType,
-                            onSave = { name, amount, type, desc, accId, fee, feeName, date, excludeFromSummary ->
+                            selectedType = lastEditingLoan?.loan?.type ?: newLoanType,
+                            onSave = { name, amount, type, desc, accId, fee, feeId, feeName, date, excludeFromSummary ->
                                 if (lastEditingLoan != null) {
-                                    viewModel.updateLoan(lastEditingLoan!!.copy(
-                                        name = name, 
-                                        amount = amount, 
-                                        description = desc, 
+                                    viewModel.updateLoan(lastEditingLoan!!.loan.copy(
+                                        name = name,
+                                        description = desc,
                                         type = type,
                                         excludeFromSummary = excludeFromSummary
                                     ))
                                     editingLoan = null
                                 } else {
-                                    viewModel.addLoan(name, amount, type, desc, accId, fee, feeName, date, excludeFromSummary)
+                                    viewModel.addLoan(name, amount, type, desc, accId, fee, feeId, feeName, date, excludeFromSummary)
                                     isCreatingLoan = false
-                                    newLoanType = com.h2.wellspend.data.LoanType.LEND // Reset
+                                    newLoanType = LoanType.LEND
                                 }
                             }
                         )
                     }
                     "OVERLAY_LOANS_LIST" -> {
-                        // Pass empty lambdas for things now handled by MainScreen
                         LoanScreen(
-                            loans = loans,
-                            expenses = expenses,
+                            loansWithTransactions = loansWithTransactions,
                             accounts = accounts,
                             currency = currency,
                             onTransactionClick = { loanForTransaction = it },
                             onEditLoan = { editingLoan = it },
                             onDeleteLoan = { loan, deleteTransactions -> viewModel.deleteLoan(loan, deleteTransactions) },
-                            onEditTransaction = { expense -> 
+                            onEditTransaction = { expense ->
                                 loanTransactionToEdit = expense
                             },
-                            onDeleteTransaction = { expenseId -> viewModel.deleteExpense(expenseId) },
-                            onAddLoanStart = { 
-                                isCreatingLoan = true 
-                                newLoanType = com.h2.wellspend.data.LoanType.LEND
+                            onDeleteTransaction = { expenseId -> viewModel.deleteTransaction(expenseId) },
+                            onAddLoanStart = {
+                                isCreatingLoan = true
+                                newLoanType = LoanType.LEND
                             },
-
-                            onTransactionItemClick = { transactionToPreview = it },
+                            onTransactionItemClick = { previewTransactionId = it.id },
                             state = loanListState,
                             expandedIds = expandedLoanIds,
-                            onToggleExpand = { id -> 
-                                if (expandedLoanIds.contains(id)) expandedLoanIds.remove(id) 
-                                else expandedLoanIds.add(id) 
+                            onToggleExpand = { id ->
+                                if (expandedLoanIds.contains(id)) expandedLoanIds.remove(id)
+                                else expandedLoanIds.add(id)
                             },
                             selectedTab = loanSelectedTab,
                             onTabChange = { loanSelectedTab = it }
@@ -1159,34 +1174,35 @@ fun MainScreen(
                     }
                     "OVERLAY_RECURRING_CONFIGS" -> {
                         RecurringConfigScreen(
-                            configs = recurringConfigs,
-                            accounts = accounts,
-                            categories = allCategories,
+                            configs = recurringConfigsWithDetails,
                             currency = currency,
                             onEdit = { config ->
-                                // Map config to pseudo-expense for editing
-                                val expense = com.h2.wellspend.data.Expense(
+                                val pseudoTxn = Transaction(
                                     id = config.id,
                                     amount = config.amount,
+                                    categoryId = config.categoryId,
                                     title = config.title,
-                                    category = config.category,
+                                    note = config.note,
                                     date = config.nextDueDate,
-                                    timestamp = System.currentTimeMillis(),
+                                    time = null,
                                     transactionType = config.transactionType,
                                     accountId = config.accountId,
                                     transferTargetAccountId = config.transferTargetAccountId,
                                     feeAmount = config.feeAmount,
-                                    feeConfigName = config.feeConfigName,
-                                    note = config.note
+                                    feeConfigId = config.feeConfigId,
+                                    feeConfigName = config.feeConfigName
                                 )
-                                expenseToEdit = expense
+                                editingRecurringConfig = config
+                                transactionToEdit = pseudoTxn
                                 isRecurringConfigMode = true
                                 recurringFrequencyToEdit = config.frequency
                                 showAddExpense = true
                             },
                             onDelete = { viewModel.deleteRecurringConfig(it) },
+                            onToggleActive = { config, active -> viewModel.setRecurringConfigActive(config, active) },
                             onAdd = {
-                                expenseToEdit = null
+                                editingRecurringConfig = null
+                                transactionToEdit = null
                                 isRecurringConfigMode = true
                                 recurringFrequencyToEdit = null
                                 showAddExpense = true
@@ -1202,9 +1218,8 @@ fun MainScreen(
                                 excludeLoanTransactions = excludeLoanTransactions,
                                 showAccountsOnHomepage = showAccountsOnHomepage,
                                 showLoansOnHomepage = showLoansOnHomepage,
-
                                 onCurrencyChange = { newCurrency ->
-                                     viewModel.updateBudgets(emptyList(), newCurrency)
+                                     viewModel.updateCurrency(newCurrency)
                                 },
                                 onThemeModeChange = { viewModel.updateThemeMode(it) },
                                 onDynamicColorChange = { viewModel.updateDynamicColor(it) },
@@ -1213,73 +1228,20 @@ fun MainScreen(
                                 onShowLoansOnHomepageChange = { viewModel.updateShowLoansOnHomepage(it) },
                                 onStartOfWeekChange = { viewModel.updateStartOfWeek(it) },
                                 startOfWeek = startOfWeek,
-
-                                onExport = { 
+                                onExport = {
                                     val timestamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd_HHmm"))
-                                    exportLauncher.launch("wellspend_backup_$timestamp.json") 
+                                    exportLauncher.launch("wellspend_backup_$timestamp.json")
                                 },
                                 onImport = { importLauncher.launch(arrayOf("application/json")) },
                                 onBack = { showSettings = false }
                              )
                     }
                     "HOME" -> {
-                        // Filter out virtual loan transactions (same logic as expense/income pages)
-                        // AND respect value of excludeLoanTransactions for Totals/Income
-                        val visibleTransactions = filteredTransactions.filter { transaction ->
-                            val isExcludedLoan = excludeLoanTransactions && transaction.loanId != null
-                            !isExcludedLoan
-                        }
-
-                        // For Transaction List: Only exclude virtual loans, SHOW real loans even if excluded from totals
-                        val unfilteredVisibleTransactions = filteredTransactions
-                        
-                        // Calculate balance at end of selected range
-                        // Filter all expenses up to end of current range
-                        val rangeEnd = DateUtils.getEndOfRange(currentDate, timeRange)
-                        val transactionsUpToRangeEnd = expenses.filter { exp ->
-                            val expDate = try { LocalDate.parse(exp.date.take(10)) } catch(e: Exception) { LocalDate.now() }
-                            !expDate.isAfter(rangeEnd)
-                        }
-                        
-                        val rangeEndBalance = accounts.sumOf { account ->
-                            val initial = account.initialBalance
-                            val acctTransactions = transactionsUpToRangeEnd
-                            
-                            val accountExpenses = acctTransactions.filter { it.accountId == account.id && it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }
-                            val transfersOut = acctTransactions.filter { it.accountId == account.id && it.transactionType == com.h2.wellspend.data.TransactionType.TRANSFER }
-                            val transfersIn = acctTransactions.filter { it.transferTargetAccountId == account.id && it.transactionType == com.h2.wellspend.data.TransactionType.TRANSFER }
-                            val incomes = acctTransactions.filter { it.accountId == account.id && it.transactionType == com.h2.wellspend.data.TransactionType.INCOME }
-                            
-                            val totalExpense = accountExpenses.sumOf { it.amount + it.feeAmount }
-                            val totalTransferOut = transfersOut.sumOf { it.amount + it.feeAmount }
-                            val totalIncomeNet = incomes.sumOf { it.amount - it.feeAmount }
-                            val totalTransferIn = transfersIn.sumOf { it.amount }
-                            
-                            initial + totalIncomeNet - totalExpense - totalTransferOut + totalTransferIn
-                        }
-                        
-                        // Calculate income for this range (excluding virtual loan transactions)
-                        val totalIncome = visibleTransactions
-                            .filter { it.transactionType == com.h2.wellspend.data.TransactionType.INCOME }
-                            .sumOf { it.amount - it.feeAmount }
-                        
-                        // All transactions for lazy loading (sorted by date desc, then by timestamp desc)
-                        val allRangeTransactions = unfilteredVisibleTransactions
-                            .sortedWith(compareByDescending<Expense> { it.date }.thenByDescending { it.timestamp })
-                        
-                        val totalDue = loans.filter { it.type == com.h2.wellspend.data.LoanType.LEND && !it.excludeFromSummary }.sumOf { loan ->
-                            val loanExpenses = expenses.filter { it.loanId == loan.id }
-                            val sumExpense = loanExpenses.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }.sumOf { it.amount }
-                            val sumIncome = loanExpenses.filter { it.transactionType == com.h2.wellspend.data.TransactionType.INCOME }.sumOf { it.amount }
-                            sumExpense - sumIncome
-                        }
-
-                        val debtAmount = loans.filter { it.type == com.h2.wellspend.data.LoanType.BORROW && !it.excludeFromSummary }.sumOf { loan ->
-                            val loanExpenses = expenses.filter { it.loanId == loan.id }
-                            val sumExpense = loanExpenses.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }.sumOf { it.amount }
-                            val sumIncome = loanExpenses.filter { it.transactionType == com.h2.wellspend.data.TransactionType.INCOME }.sumOf { it.amount }
-                            sumIncome - sumExpense
-                        }
+                        val totalIncome = MoneyUtils.sum(
+                            validTransactions
+                                .filter { it.transactionType == TransactionType.INCOME }
+                                .map { it.amount - it.feeAmount }
+                        )
 
                         DashboardScreen(
                             currentDate = currentDate,
@@ -1290,11 +1252,12 @@ fun MainScreen(
                             onCustomDateRangeChange = { customDateRange = it },
                             currency = currency,
                             totalBalance = rangeEndBalance,
+                            totalBalanceDate = rangeEndDate,
                             totalIncome = totalIncome,
                             totalExpense = totalSpend,
                             totalDue = totalDue,
                             debtAmount = debtAmount,
-                            recentTransactions = allRangeTransactions,
+                            recentTransactions = filteredTransactions,
                             allAccounts = accounts,
                             accountBalances = balances,
                             loans = loans,
@@ -1306,11 +1269,12 @@ fun MainScreen(
                                 if (transaction.loanId != null) {
                                     loanTransactionToEdit = transaction
                                 } else {
-                                    expenseToEdit = transaction
+                                    transactionToEdit = transaction
+                                    editingRecurringConfig = null
                                     showAddExpense = true
                                 }
                             },
-                            onDelete = { id -> viewModel.deleteExpense(id) },
+                            onDelete = { id -> viewModel.deleteTransaction(id) },
                             onBalanceClick = { currentScreen = Screen.ACCOUNTS },
                             onIncomeClick = { currentScreen = Screen.INCOME },
                             onExpenseClick = { currentScreen = Screen.EXPENSES },
@@ -1318,23 +1282,18 @@ fun MainScreen(
                             onDebtClick = { loanSelectedTab = 1; showLoans = true },
                             onAccountClick = { currentScreen = Screen.ACCOUNTS },
                             categories = allCategories,
-                            onTransactionClick = { transactionToPreview = it },
+                            onTransactionClick = { previewTransactionId = it.id },
                             startOfWeek = startOfWeek,
                             state = homeListState
-
                         )
                     }
                     "OVERLAY_ACCOUNT_INPUT" -> {
                         com.h2.wellspend.ui.AccountInputScreen(
-                            account = lastAccountToEdit, // Use cached
-                            currentBalance = if (lastAccountToEdit != null) balances[lastAccountToEdit!!.id] else null,
+                            accountWithFees = lastAccountToEdit,
+                            currentBalance = lastAccountToEdit?.let { balances[it.account.id] },
                             currency = currency,
-
-                            onSave = { account, adjustment ->
-                                viewModel.updateAccount(account)
-                                if (adjustment != null && adjustment != 0.0) {
-                                     viewModel.addAdjustmentTransaction(account.id, account.name, adjustment)
-                                }
+                            onSave = { account, feeConfigs, adjustment ->
+                                viewModel.saveAccount(account, feeConfigs, adjustment)
                                 showAccountInput = false
                                 accountToEdit = null
                             }
@@ -1345,10 +1304,10 @@ fun MainScreen(
                         com.h2.wellspend.ui.components.CategoryManagementScreen(
                             categories = allCategories,
                             onAddCategory = { viewModel.addCategory(it) },
-                            onUpdateCategory = { viewModel.addCategory(it) }, 
+                            onUpdateCategory = { viewModel.updateCategory(it) },
                             onDeleteCategory = { viewModel.deleteCategory(it) },
-                            onReorder = { viewModel.updateCategoryOrder(it) },
-                            usedCategoryNames = usedCategoryNames,
+                            onReorder = { viewModel.updateCategoryOrder(it, isSubset = false) },
+                            usedCategoryNames = existingCategoryNames,
                             showAddDialog = showAddCategoryDialog,
                             onDismissAddDialog = { showAddCategoryDialog = false }
                         )
@@ -1364,16 +1323,16 @@ fun MainScreen(
                                 if (expense.loanId != null) {
                                     loanTransactionToEdit = expense
                                 } else {
-                                    expenseToEdit = expense
+                                    transactionToEdit = expense
+                                    editingRecurringConfig = null
                                     showAddExpense = true
                                     isRecurringConfigMode = false
                                 }
                             },
-
-                            onDelete = { viewModel.deleteExpense(it) },
-                            onTransactionClick = { transactionToPreview = it }
+                            onDelete = { viewModel.deleteTransaction(it) },
+                            onTransactionClick = { previewTransactionId = it.id }
                         )
-                        
+
                         if (showSearchFilterDialog) {
                             SearchFilterDialog(
                                 currentFilter = searchFilter,
@@ -1383,24 +1342,23 @@ fun MainScreen(
                         }
                     }
                     "ACCOUNTS" -> {
-                        com.h2.wellspend.ui.AccountScreen(
-
-                            accounts = accounts,
+                        AccountScreen(
+                            accounts = accountsWithFees,
                             balances = balances,
                             filteredTransactions = filteredTransactions,
                             currency = currency,
                             currentDate = currentDate,
                             onDateChange = { currentDate = it },
                             timeRange = timeRange,
-
                             onTimeRangeChange = { timeRange = it; currentDate = LocalDate.now() },
                             customDateRange = customDateRange,
                             onCustomDateRangeChange = { customDateRange = it },
+                            startOfWeek = startOfWeek,
                             onDeleteAccount = { viewModel.deleteAccount(it) },
-                            onReorder = { viewModel.updateAccountOrder(it) },
-                            onAddAccount = { 
+                            onReorder = { viewModel.reorderAccounts(it) },
+                            onAddAccount = {
                                 accountToEdit = null
-                                showAccountInput = true 
+                                showAccountInput = true
                             },
                             onEditAccount = { acc ->
                                 accountToEdit = acc
@@ -1421,16 +1379,17 @@ fun MainScreen(
                             accounts = accounts,
                             loans = loans,
                             currency = currency,
-                            onDelete = { viewModel.deleteExpense(it) },
-                            onEdit = { 
+                            onDelete = { viewModel.deleteTransaction(it) },
+                            onEdit = {
                                 if (it.loanId != null) {
                                     loanTransactionToEdit = it
                                 } else {
-                                    expenseToEdit = it
+                                    transactionToEdit = it
+                                    editingRecurringConfig = null
                                     showAddExpense = true
                                 }
                             },
-                            onTransactionClick = { transactionToPreview = it },
+                            onTransactionClick = { previewTransactionId = it.id },
                             chartData = incomeChartData,
                             totalIncome = totalIncomeAmount,
                             showLoanExcludedLabel = excludeLoanTransactions,
@@ -1438,9 +1397,9 @@ fun MainScreen(
                             onGroupToggle = { viewModel.updateGroupIncomeByAccount(it) },
                             startOfWeek = startOfWeek,
                             expandedIds = expandedIncomeIds,
-                            onToggleExpand = { id -> 
-                                if (expandedIncomeIds.contains(id)) expandedIncomeIds.remove(id) 
-                                else expandedIncomeIds.add(id) 
+                            onToggleExpand = { id ->
+                                if (expandedIncomeIds.contains(id)) expandedIncomeIds.remove(id)
+                                else expandedIncomeIds.add(id)
                             }
                         )
                     }
@@ -1449,7 +1408,6 @@ fun MainScreen(
                             currentDate = currentDate,
                             onDateChange = { currentDate = it },
                             timeRange = timeRange,
-
                             onTimeRangeChange = { timeRange = it; currentDate = LocalDate.now() },
                             customDateRange = customDateRange,
                             onCustomDateRangeChange = { customDateRange = it },
@@ -1458,16 +1416,17 @@ fun MainScreen(
                             accounts = accounts,
                             loans = loans,
                             currency = currency,
-                            onDelete = { viewModel.deleteExpense(it) },
-                            onEdit = { 
+                            onDelete = { viewModel.deleteTransaction(it) },
+                            onEdit = {
                                 if (it.loanId != null) {
                                     loanTransactionToEdit = it
                                 } else {
-                                    expenseToEdit = it
+                                    transactionToEdit = it
+                                    editingRecurringConfig = null
                                     showAddExpense = true
                                 }
                             },
-                            onTransactionClick = { transactionToPreview = it },
+                            onTransactionClick = { previewTransactionId = it.id },
                             state = listState,
                             chartData = expenseChartData,
                             totalSpend = totalSpend,
@@ -1477,9 +1436,9 @@ fun MainScreen(
                             budgets = budgets,
                             startOfWeek = startOfWeek,
                             expandedIds = expandedExpenseIds,
-                            onToggleExpand = { id -> 
-                                if (expandedExpenseIds.contains(id)) expandedExpenseIds.remove(id) 
-                                else expandedExpenseIds.add(id) 
+                            onToggleExpand = { id ->
+                                if (expandedExpenseIds.contains(id)) expandedExpenseIds.remove(id)
+                                else expandedExpenseIds.add(id)
                             }
                         )
                     }
@@ -1542,7 +1501,7 @@ fun MainScreen(
                 .padding(bottom = (if (isBottomBarVisible) 90.dp else 24.dp) + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding(), end = 24.dp)
             ) {
                 if ((currentScreen == Screen.HOME || currentScreen == Screen.EXPENSES || currentScreen == Screen.INCOME || currentScreen == Screen.ACCOUNTS || currentScreen == Screen.ACCOUNTS || showTransfers || showLoans) && 
-                    !showAddExpense && !showReport && !showBudgets && !showSettings && !showAccountInput && loanTransactionToEdit == null && !showCategoryManagement && !showSearch && !showRecurringConfigs && !showUpdateScreen && transactionToPreview == null) {
+                    !showAddExpense && !showReport && !showBudgets && !showBudgetInput && !showSettings && !showAccountInput && loanTransactionToEdit == null && !showCategoryManagement && !showSearch && !showRecurringConfigs && !showUpdateScreen && transactionToPreview == null) {
                         // Logic for deciding which FAB to show
                         // If standard add expense/transaction
                         if (!showLoans || (showLoans && !isCreatingLoan && editingLoan == null && loanForTransaction == null)) {
@@ -1552,22 +1511,24 @@ fun MainScreen(
                                          isCreatingLoan = true
                                          newLoanType = com.h2.wellspend.data.LoanType.LEND
                                     } else if (showTransfers) {
-                                         // Transfer FAB if needed, though Transfers page usually has its own
-                                         expenseToEdit = null
-                                         defaultTransactionType = com.h2.wellspend.data.TransactionType.TRANSFER
+                                         transactionToEdit = null
+                                         editingRecurringConfig = null
+                                         defaultTransactionType = TransactionType.TRANSFER
                                          showAddExpense = true
                                          isRecurringConfigMode = false
                                     } else if (currentScreen == Screen.ACCOUNTS) {
                                          accountToEdit = null
                                          showAccountInput = true
                                     } else if (currentScreen == Screen.INCOME) {
-                                         expenseToEdit = null
-                                         defaultTransactionType = com.h2.wellspend.data.TransactionType.INCOME
+                                         transactionToEdit = null
+                                         editingRecurringConfig = null
+                                         defaultTransactionType = TransactionType.INCOME
                                          showAddExpense = true
                                          isRecurringConfigMode = false
                                     } else {
-                                        expenseToEdit = null
-                                        defaultTransactionType = com.h2.wellspend.data.TransactionType.EXPENSE
+                                        transactionToEdit = null
+                                        editingRecurringConfig = null
+                                        defaultTransactionType = TransactionType.EXPENSE
                                         showAddExpense = true
                                         isRecurringConfigMode = false
                                     }
@@ -1579,7 +1540,7 @@ fun MainScreen(
                                 Icon(Icons.Default.Add, contentDescription = "Add")
                             }
                         }
-                } else if (showCategoryManagement && !showAddExpense && !showAccountInput && !showReport && !showBudgets && !showSettings && !showLoans) {
+                } else if (showCategoryManagement && !showAddExpense && !showAccountInput && !showReport && !showBudgets && !showBudgetInput && !showSettings && !showLoans) {
                       FloatingActionButton(onClick = { showAddCategoryDialog = true }) {
                          Icon(Icons.Default.Add, contentDescription = "Add Category")
                     }
@@ -1638,19 +1599,20 @@ fun DashboardScreen(
     onCustomDateRangeChange: (Pair<LocalDate, LocalDate>) -> Unit = {},
     currency: String,
     totalBalance: Double,
+    totalBalanceDate: LocalDate = LocalDate.now(),
     totalIncome: Double,
     totalExpense: Double,
     totalDue: Double = 0.0,
     debtAmount: Double = 0.0,
-    recentTransactions: List<com.h2.wellspend.data.Expense>,
-    allAccounts: List<com.h2.wellspend.data.Account>,
+    recentTransactions: List<Transaction>,
+    allAccounts: List<Account>,
     accountBalances: Map<String, Double>,
-    loans: List<com.h2.wellspend.data.Loan>,
+    loans: List<Loan>,
     showAccounts: Boolean,
     showLoansOnHomepage: Boolean = true,
     showLoanExcludedLabel: Boolean = false,
     isLoading: Boolean = false,
-    onEdit: (com.h2.wellspend.data.Expense) -> Unit,
+    onEdit: (Transaction) -> Unit,
     onDelete: (String) -> Unit,
     onBalanceClick: () -> Unit,
     onIncomeClick: () -> Unit,
@@ -1658,8 +1620,8 @@ fun DashboardScreen(
     onDueClick: () -> Unit = {},
     onDebtClick: () -> Unit = {},
     onAccountClick: (String) -> Unit,
-    categories: List<com.h2.wellspend.data.Category>,
-    onTransactionClick: (Expense) -> Unit = {},
+    categories: List<Category>,
+    onTransactionClick: (Transaction) -> Unit = {},
     startOfWeek: java.time.DayOfWeek = java.time.DayOfWeek.MONDAY,
     state: LazyListState = rememberLazyListState()
 ) {
@@ -1836,11 +1798,51 @@ fun DashboardScreen(
                                 .clickable { onBalanceClick() }
                         ) {
                             Column(modifier = Modifier.padding(16.dp)) {
-                                Text(
-                                    "Total Balance",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
-                                )
+                                val isCurrentDateWindow = remember(currentDate, timeRange, startOfWeek, customDateRange) {
+                                    val today = LocalDate.now()
+                                    val (rangeStart, rangeEnd) = DateUtils.getDateBounds(
+                                        currentDate,
+                                        timeRange,
+                                        startOfWeek,
+                                        customDateRange
+                                    )
+                                    !today.isBefore(rangeStart) && !today.isAfter(rangeEnd)
+                                }
+                                val balanceDateLabel = remember(totalBalanceDate) {
+                                    totalBalanceDate.format(DateTimeFormatter.ofPattern("MMM d, yyyy", java.util.Locale.US))
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 20.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        "Total Balance",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f)
+                                    )
+                                    AnimatedVisibility(
+                                        visible = !isCurrentDateWindow,
+                                        enter = fadeIn(animationSpec = tween(200)),
+                                        exit = fadeOut(animationSpec = tween(200))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.1f))
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "As of $balanceDateLabel",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f),
+                                                fontWeight = FontWeight.Medium
+                                            )
+                                        }
+                                    }
+                                }
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     "$currency${if (totalBalance % 1.0 == 0.0) String.format("%.0f", totalBalance) else String.format("%.2f", totalBalance)}",
@@ -2138,33 +2140,28 @@ fun ExpenseListScreen(
     onTimeRangeChange: (TimeRange) -> Unit,
     customDateRange: Pair<LocalDate, LocalDate>? = null,
     onCustomDateRangeChange: (Pair<LocalDate, LocalDate>) -> Unit = {},
-    expenses: List<com.h2.wellspend.data.Expense>,
-    categories: List<com.h2.wellspend.data.Category>,
-    accounts: List<com.h2.wellspend.data.Account>,
-    loans: List<com.h2.wellspend.data.Loan>,
+    expenses: List<Transaction>,
+    categories: List<Category>,
+    accounts: List<Account>,
+    loans: List<Loan>,
     currency: String,
     onDelete: (String) -> Unit,
-    onEdit: (Expense) -> Unit,
+    onEdit: (Transaction) -> Unit,
     state: LazyListState,
     chartData: List<ChartData>,
     totalSpend: Double,
     showLoanExcludedLabel: Boolean = false,
     groupingMode: GroupingMode = GroupingMode.CATEGORY,
     onGroupingChange: (GroupingMode) -> Unit = {},
-
     budgets: List<Budget>,
-    onTransactionClick: (Expense) -> Unit = {},
+    onTransactionClick: (Transaction) -> Unit = {},
     startOfWeek: java.time.DayOfWeek = java.time.DayOfWeek.MONDAY,
     expandedIds: List<String> = emptyList(),
     onToggleExpand: (String) -> Unit = {}
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        // Selector is now inside ExpenseList component
-        
-        // Show Expenses ONLY (Transfers -> More > Transfers, Income -> Bottom Tab)
-        // BUT include other types if they have fees (so we can show the fee)
-        val expenseList = expenses.filter { 
-            (it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE || it.feeAmount > 0)
+        val expenseList = expenses.filter {
+            it.transactionType == TransactionType.EXPENSE || it.feeAmount > 0
         }
         ExpenseList(
             expenses = expenseList,
@@ -2213,22 +2210,23 @@ fun TransferListScreen(
     onTimeRangeChange: (TimeRange) -> Unit,
     customDateRange: Pair<LocalDate, LocalDate>? = null,
     onCustomDateRangeChange: (Pair<LocalDate, LocalDate>) -> Unit = {},
-    expenses: List<com.h2.wellspend.data.Expense>,
-    accounts: List<com.h2.wellspend.data.Account>,
+    expenses: List<Transaction>,
+    accounts: List<Account>,
     currency: String,
     onDelete: (String) -> Unit,
-
-    onEdit: (Expense) -> Unit,
-    onTransactionClick: (Expense) -> Unit = {},
+    onEdit: (Transaction) -> Unit,
+    onTransactionClick: (Transaction) -> Unit = {},
     startOfWeek: java.time.DayOfWeek = java.time.DayOfWeek.MONDAY,
     state: LazyListState = rememberLazyListState()
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        // Selector is now inside TransferList component
-        
-        // Filter only Transfers
-        val transfers = expenses.filter { it.transactionType == com.h2.wellspend.data.TransactionType.TRANSFER }
-            .sortedWith(compareByDescending<com.h2.wellspend.data.Expense> { it.date }.thenByDescending { it.timestamp })
+        val transfers = expenses
+            .filter { it.transactionType == TransactionType.TRANSFER }
+            .sortedWith(
+                compareByDescending<Transaction> { it.date }
+                    .thenByDescending { it.time ?: "" }
+                    .thenByDescending { it.createdAt }
+            )
         
         com.h2.wellspend.ui.components.TransferList(
             transfers = transfers,
@@ -2260,13 +2258,13 @@ fun IncomeListScreen(
     onTimeRangeChange: (TimeRange) -> Unit,
     customDateRange: Pair<LocalDate, LocalDate>? = null,
     onCustomDateRangeChange: (Pair<LocalDate, LocalDate>) -> Unit = {},
-    expenses: List<com.h2.wellspend.data.Expense>,
-    accounts: List<com.h2.wellspend.data.Account>,
-    loans: List<com.h2.wellspend.data.Loan>,
+    expenses: List<Transaction>,
+    accounts: List<Account>,
+    loans: List<Loan>,
     currency: String,
     onDelete: (String) -> Unit,
-    onEdit: (Expense) -> Unit,
-    onTransactionClick: (Expense) -> Unit = {},
+    onEdit: (Transaction) -> Unit,
+    onTransactionClick: (Transaction) -> Unit = {},
     chartData: List<ChartData>,
     totalIncome: Double,
     showLoanExcludedLabel: Boolean = false,
@@ -2278,12 +2276,13 @@ fun IncomeListScreen(
     onToggleExpand: (String) -> Unit = {}
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
-        // Selector is now inside IncomeList component
-        
-        // Filter only Incomes
-        val incomes = expenses.filter { 
-            it.transactionType == com.h2.wellspend.data.TransactionType.INCOME
-        }.sortedWith(compareByDescending<com.h2.wellspend.data.Expense> { it.date }.thenByDescending { it.timestamp })
+        val incomes = expenses
+            .filter { it.transactionType == TransactionType.INCOME }
+            .sortedWith(
+                compareByDescending<Transaction> { it.date }
+                    .thenByDescending { it.time ?: "" }
+                    .thenByDescending { it.createdAt }
+            )
         
         com.h2.wellspend.ui.components.IncomeList(
             incomes = incomes,

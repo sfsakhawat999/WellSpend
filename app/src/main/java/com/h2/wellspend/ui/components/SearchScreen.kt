@@ -14,8 +14,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.h2.wellspend.data.Account
 import com.h2.wellspend.data.Category
-import com.h2.wellspend.data.Expense
 import com.h2.wellspend.data.Loan
+import com.h2.wellspend.data.Transaction
+import com.h2.wellspend.data.TransactionType
+import com.h2.wellspend.utils.MoneyUtils
 import com.h2.wellspend.ui.getGroupedItemBackgroundShape
 import com.h2.wellspend.ui.getGroupedItemShape
 
@@ -23,14 +25,14 @@ import androidx.compose.ui.graphics.Color
 
 @Composable
 fun SearchScreen(
-    searchResults: List<Expense>,
+    searchResults: List<Transaction>,
     accounts: List<Account>,
     loans: List<Loan>,
     categories: List<Category>,
     currency: String,
-    onEdit: (Expense) -> Unit,
+    onEdit: (Transaction) -> Unit,
     onDelete: (String) -> Unit,
-    onTransactionClick: (Expense) -> Unit = {}
+    onTransactionClick: (Transaction) -> Unit = {}
 ) {
     if (searchResults.isEmpty()) {
         Box(
@@ -46,18 +48,23 @@ fun SearchScreen(
             )
         }
     } else {
-        // Calculate Totals
-        val totalIncome = searchResults
-            .filter { it.transactionType == com.h2.wellspend.data.TransactionType.INCOME }
-            .sumOf { it.amount - it.feeAmount }
+        val totalIncome = MoneyUtils.sum(
+            searchResults
+                .filter { it.transactionType == TransactionType.INCOME }
+                .map { it.amount - it.feeAmount }
+        )
 
-        val totalExpense = searchResults
-            .filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }
-            .sumOf { it.amount } + searchResults.sumOf { it.feeAmount }
+        val totalExpense = MoneyUtils.sum(
+            searchResults
+                .filter { it.transactionType == TransactionType.EXPENSE }
+                .map { it.amount } + searchResults.map { it.feeAmount }
+        )
 
-        val totalTransfer = searchResults
-            .filter { it.transactionType == com.h2.wellspend.data.TransactionType.TRANSFER }
-            .sumOf { it.amount }
+        val totalTransfer = MoneyUtils.sum(
+            searchResults
+                .filter { it.transactionType == TransactionType.TRANSFER }
+                .map { it.amount }
+        )
 
         LazyColumn(
             modifier = Modifier

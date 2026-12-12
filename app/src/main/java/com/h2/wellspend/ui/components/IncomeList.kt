@@ -43,7 +43,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.IntOffset
 import com.h2.wellspend.data.Account
-import com.h2.wellspend.data.Expense
+import com.h2.wellspend.data.Transaction
+import com.h2.wellspend.utils.MoneyUtils
 import java.time.format.DateTimeFormatter
 import java.time.LocalDate
 import androidx.compose.animation.core.Animatable
@@ -61,7 +62,7 @@ import com.h2.wellspend.ui.theme.cardBackgroundColor
 
 @Composable
 fun IncomeList(
-    incomes: List<Expense>,
+    incomes: List<Transaction>,
     accounts: List<Account>,
     loans: List<com.h2.wellspend.data.Loan>,
     currency: String,
@@ -73,8 +74,8 @@ fun IncomeList(
     customDateRange: Pair<LocalDate, LocalDate>? = null,
     onCustomDateRangeChange: (Pair<LocalDate, LocalDate>) -> Unit = {},
     onDelete: (String) -> Unit,
-    onEdit: (Expense) -> Unit,
-    onTransactionClick: (Expense) -> Unit = {},
+    onEdit: (Transaction) -> Unit,
+    onTransactionClick: (Transaction) -> Unit = {},
     headerContent: @Composable () -> Unit = {},
     useGrouping: Boolean = true,
     startOfWeek: java.time.DayOfWeek = java.time.DayOfWeek.MONDAY,
@@ -88,15 +89,16 @@ fun IncomeList(
         if (useGrouping) {
             incomes.groupBy { it.accountId }
                 .mapValues { entry ->
-                    val total = entry.value.sumOf { it.amount }
+                    val total = MoneyUtils.sum(entry.value.map { it.amount })
                     val items = entry.value.sortedWith(
-                        compareByDescending<Expense> { it.date }
-                            .thenByDescending { it.timestamp }
+                        compareByDescending<Transaction> { it.date }
+                            .thenByDescending { it.time ?: "" }
+                            .thenByDescending { it.createdAt }
                     )
                     Pair(total, items)
                 }
                 .toList()
-                .sortedByDescending { it.second.first } // Sort by total amount
+                .sortedByDescending { it.second.first }
         } else {
             emptyList()
         }
@@ -151,7 +153,8 @@ fun IncomeList(
                     items(groupedIncomes) { (accountId, data) ->
                         val (total, items) = data
                         val account = accounts.find { it.id == accountId }
-                        
+                        val groupKey = account?.id ?: "unassigned_income"
+
                         Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                             IncomeAccountItem(
                                 account = account,
@@ -162,8 +165,8 @@ fun IncomeList(
                                 onDelete = onDelete,
                                 onEdit = onEdit,
                                 onTransactionClick = onTransactionClick,
-                                isExpanded = expandedIds.contains(account?.id ?: ""),
-                                onToggleExpand = { account?.let { onToggleExpand(it.id) } }
+                                isExpanded = expandedIds.contains(groupKey),
+                                onToggleExpand = { onToggleExpand(groupKey) }
                             )
                         }
                     }
@@ -214,12 +217,12 @@ fun IncomeList(
 fun IncomeAccountItem(
     account: Account?,
     total: Double,
-    items: List<Expense>,
+    items: List<Transaction>,
     loans: List<com.h2.wellspend.data.Loan>,
     currency: String,
     onDelete: (String) -> Unit,
-    onEdit: (Expense) -> Unit,
-    onTransactionClick: (Expense) -> Unit,
+    onEdit: (Transaction) -> Unit,
+    onTransactionClick: (Transaction) -> Unit,
     isExpanded: Boolean = false,
     onToggleExpand: () -> Unit = {}
 ) {
@@ -361,12 +364,12 @@ fun IncomeAccountItem(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun IncomeItem(
-    income: Expense,
+    income: Transaction,
     loans: List<com.h2.wellspend.data.Loan>,
     currency: String,
-    onEditTransaction: (Expense) -> Unit,
+    onEditTransaction: (Transaction) -> Unit,
     onDeleteTransaction: (String) -> Unit,
-    onTransactionItemClick: (Expense) -> Unit,
+    onTransactionItemClick: (Transaction) -> Unit,
     showIcon: Boolean = false,
     account: Account? = null,
     shape: Shape = RoundedCornerShape(16.dp),
@@ -386,8 +389,7 @@ fun IncomeItem(
     
     val formattedDate = date.format(DateTimeFormatter.ofPattern("EEE, MMM d")) + extraInfo
 
-    // Check if this is a balance adjustment (non-editable)
-    val isBalanceAdjustment = income.category == SystemCategory.BalanceAdjustment.name
+    val isBalanceAdjustment = income.isBalanceAdjustment
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current
@@ -450,9 +452,8 @@ fun IncomeItem(
                     .background(cardBackgroundColor())
                     .clip(backgroundShape)
             ) {
-                // Non-editable constraints
-                val isInitialLoanTransaction = income.loanId != null && income.title.startsWith("New Loan:")
-                val isNonEditable = isBalanceAdjustment || isInitialLoanTransaction
+                val isInitialLoanTransaction = income.isInitialLoanTransaction
+                val isNonEditable = !income.isEditable
 
                 // Left Action (Edit)
                 Box(
@@ -545,10 +546,10 @@ fun IncomeItem(
                          // Icon
                         if (showIcon) {
                              // Original Icon Logic
-                            val iconVector = if (isBalanceAdjustment || income.category == SystemCategory.Loan.name) {
-                                 getIconByName(income.category)
-                            } else {
-                                Icons.Default.AttachMoney
+                            val iconVector = when {
+                                isBalanceAdjustment -> getIconByName(SystemCategory.BalanceAdjustment.name)
+                                income.isLoanTransaction -> getIconByName(SystemCategory.Loan.name)
+                                else -> Icons.Default.AttachMoney
                             }
                             
                             val iconTint = if (isBalanceAdjustment) MaterialTheme.colorScheme.onSurfaceVariant else Color(0xFF4CAF50) // Green

@@ -26,9 +26,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.h2.wellspend.data.Account
 import com.h2.wellspend.data.Category
-import com.h2.wellspend.data.Expense
 import com.h2.wellspend.data.Loan
-import com.h2.wellspend.data.SystemCategory
+import com.h2.wellspend.data.Transaction
+import com.h2.wellspend.data.TransactionKind
 import com.h2.wellspend.data.TransactionType
 import com.h2.wellspend.ui.getIconByName
 import java.time.LocalDate
@@ -37,32 +37,30 @@ import java.time.format.DateTimeFormatter
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TransactionPreviewScreen(
-        transaction: Expense,
+        transaction: Transaction,
         accounts: List<Account>,
         loans: List<Loan>,
         categories: List<Category>,
         currency: String,
-        onEdit: (Expense) -> Unit,
+        onEdit: (Transaction) -> Unit,
         onDelete: (String) -> Unit,
         onDismiss: () -> Unit
 ) {
         val scrollState = rememberScrollState()
 
-        val categoryObj = remember(transaction.category, categories) {
-                categories.find { it.id == transaction.category } ?: categories.find { it.name == transaction.category }
+        val categoryObj = remember(transaction.categoryId, categories) {
+                transaction.categoryId?.let { id -> categories.find { it.id == id } }
         }
         val isIncome = transaction.transactionType == TransactionType.INCOME
         val isTransfer = transaction.transactionType == TransactionType.TRANSFER
         val isExpense = transaction.transactionType == TransactionType.EXPENSE
 
-        // Non-editable logic
-        val isBalanceAdjustment = transaction.category == SystemCategory.BalanceAdjustment.name
-        val isInitialLoanTransaction =
-                transaction.loanId != null && transaction.title.startsWith("New Loan:")
-        val isNonEditable = isBalanceAdjustment || isInitialLoanTransaction
+        val isBalanceAdjustment = transaction.isBalanceAdjustment
+        val isInitialLoanTransaction = transaction.isInitialLoanTransaction
+        val isNonEditable = !transaction.isEditable
 
         val accountName =
-                accounts.find { it.id == transaction.accountId }?.name ?: "Unknown Account"
+                accounts.find { it.id == transaction.accountId }?.name ?: "No Account"
         val targetAccountName = accounts.find { it.id == transaction.transferTargetAccountId }?.name
         val loanName =
                 if (transaction.loanId != null) loans.find { it.id == transaction.loanId }?.name
@@ -72,10 +70,9 @@ fun TransactionPreviewScreen(
                 try {
                         val date = LocalDate.parse(transaction.date.take(10))
                         var formatted = date.format(DateTimeFormatter.ofPattern("EEE, MMM d, yyyy"))
-                        if (transaction.date.length > 10) {
-                                val timeSpan = transaction.date.substring(11, 16)
+                        if (!transaction.time.isNullOrBlank()) {
                                 val formattedTime =
-                                        java.time.LocalTime.parse(timeSpan)
+                                        java.time.LocalTime.parse(transaction.time)
                                                 .format(DateTimeFormatter.ofPattern("h:mm a"))
                                 formatted += " at $formattedTime"
                         }
@@ -161,10 +158,10 @@ fun TransactionPreviewScreen(
                         )
 
                         val createdAtStr =
-                                remember(transaction.timestamp) {
+                                remember(transaction.createdAt) {
                                         try {
                                                 java.time.Instant.ofEpochMilli(
-                                                                transaction.timestamp
+                                                                transaction.createdAt
                                                         )
                                                         .atZone(java.time.ZoneId.systemDefault())
                                                         .format(
@@ -179,18 +176,61 @@ fun TransactionPreviewScreen(
 
                         if (createdAtStr.isNotEmpty()) {
                                 DetailRow(
-                                        icon =
-                                                androidx.compose.material.icons.Icons.Default
-                                                        .AccessTime,
+                                        icon = Icons.Default.AccessTime,
                                         label = "Created At",
                                         value = createdAtStr
                                 )
                         }
-                        DetailRow(
-                                icon = Icons.Default.Category,
-                                label = "Category",
-                                value = categoryObj?.name ?: transaction.category
-                        )
+
+                        if (transaction.updatedAt > transaction.createdAt + 1000L) {
+                                val updatedAtStr =
+                                        remember(transaction.updatedAt) {
+                                                try {
+                                                        java.time.Instant.ofEpochMilli(
+                                                                        transaction.updatedAt
+                                                                )
+                                                                .atZone(java.time.ZoneId.systemDefault())
+                                                                .format(
+                                                                        DateTimeFormatter.ofPattern(
+                                                                                "d MMM yyyy, hh:mm a"
+                                                                        )
+                                                                )
+                                                } catch (e: Exception) {
+                                                        ""
+                                                }
+                                        }
+                                if (updatedAtStr.isNotEmpty()) {
+                                        DetailRow(
+                                                icon = Icons.Default.AccessTime,
+                                                label = "Updated At",
+                                                value = updatedAtStr
+                                        )
+                                }
+                        }
+
+                        if (transaction.kind != TransactionKind.STANDARD) {
+                                val kindLabel = when (transaction.kind) {
+                                        TransactionKind.BALANCE_ADJUSTMENT -> "Balance Adjustment"
+                                        TransactionKind.LOAN_INITIAL -> "Loan Opening"
+                                        TransactionKind.LOAN_INCREASE -> "Loan Increase"
+                                        TransactionKind.LOAN_REPAYMENT -> "Loan Repayment"
+                                        TransactionKind.RECURRING_GENERATED -> "Auto-Generated Recurring"
+                                        TransactionKind.STANDARD -> "Standard"
+                                }
+                                DetailRow(
+                                        icon = Icons.Default.Category,
+                                        label = "Type",
+                                        value = kindLabel
+                                )
+                        }
+
+                        if (categoryObj != null) {
+                                DetailRow(
+                                        icon = Icons.Default.Category,
+                                        label = "Category",
+                                        value = categoryObj.name
+                                )
+                        }
 
                         if (isTransfer && targetAccountName != null) {
                                 DetailRow(

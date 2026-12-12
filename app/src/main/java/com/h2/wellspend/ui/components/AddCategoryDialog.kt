@@ -38,9 +38,18 @@ fun CategoryDialog(
     onDismiss: () -> Unit,
     onConfirm: (Category) -> Unit
 ) {
+    val isSystemCategory = initialCategory?.isInternalSystem == true
     var name by remember { mutableStateOf(initialCategory?.name ?: "") }
     var color by remember { mutableStateOf(initialCategory?.let { Color(it.color) } ?: Color.Gray) }
     var iconName by remember { mutableStateOf(initialCategory?.iconName ?: "Label") }
+    val normalizedUsedNames = remember(usedCategoryNames) {
+        usedCategoryNames.map { it.trim().lowercase() }.toSet()
+    }
+    val trimmedName = name.trim()
+    val isDuplicateName = !isSystemCategory &&
+        trimmedName.isNotEmpty() &&
+        !trimmedName.equals(initialCategory?.name?.trim(), ignoreCase = true) &&
+        normalizedUsedNames.contains(trimmedName.lowercase())
     
     // Icon Picker State
     var showIconPicker by remember { mutableStateOf(false) }
@@ -65,10 +74,16 @@ fun CategoryDialog(
             ) {
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = { if (!isSystemCategory) name = it },
                     label = { Text("Category Name") },
                     singleLine = true,
-                    enabled = true
+                    enabled = !isSystemCategory,
+                    isError = isDuplicateName,
+                    supportingText = when {
+                        isSystemCategory -> ({ Text("System category name cannot be changed") })
+                        isDuplicateName -> ({ Text("A category with this name already exists") })
+                        else -> null
+                    }
                 )
                 
                 // Color Picker Trigger
@@ -123,18 +138,20 @@ fun CategoryDialog(
         },
         confirmButton = {
             Button(
-                onClick = { 
+                onClick = {
                     onConfirm(
                         Category(
                             id = initialCategory?.id ?: java.util.UUID.randomUUID().toString(),
-                            name = name.trim(),
+                            name = if (isSystemCategory) initialCategory!!.name else trimmedName,
                             iconName = iconName,
                             color = color.toArgb().toLong(),
-                            isSystem = initialCategory?.isSystem ?: false
+                            isSystem = initialCategory?.isSystem ?: false,
+                            systemKey = initialCategory?.systemKey,
+                            sortOrder = initialCategory?.sortOrder ?: 0
                         )
-                    ) 
+                    )
                 },
-                enabled = name.trim().isNotBlank() && (initialCategory?.name == name.trim() || !usedCategoryNames.contains(name.trim()))
+                enabled = trimmedName.isNotBlank() && !isDuplicateName
             ) {
                 Text("Save")
             }

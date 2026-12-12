@@ -31,9 +31,9 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.activity.compose.BackHandler
-import com.h2.wellspend.data.Account
-import com.h2.wellspend.data.Loan
+import com.h2.wellspend.data.AccountWithFeeConfigs
 import com.h2.wellspend.data.LoanType
+import com.h2.wellspend.data.LoanWithTransactions
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.Instant
@@ -47,39 +47,45 @@ import androidx.compose.ui.focus.focusRequester
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun LoanInputScreen(
-    initialLoan: Loan? = null,
-    accounts: List<Account>,
+    initialLoanSummary: LoanWithTransactions? = null,
+    accounts: List<AccountWithFeeConfigs>,
     accountBalances: Map<String, Double>,
     currency: String,
-    selectedType: LoanType = LoanType.LEND, // Hoisted defaults
-    onSave: (String, Double, LoanType, String?, String?, Double, String?, LocalDate, Boolean) -> Unit // name, amount, type, desc, accId, fee, feeConfigName, date, excludeFromSummary
+    selectedType: LoanType = LoanType.LEND,
+    onSave: (String, Double, LoanType, String?, String?, Double, String?, String?, LocalDate, Boolean) -> Unit
 ) {
-    // BackHandler(onBack = onCancel) // Handled by MainScreen now
-    
-    // State initialization
+    val initialLoan = initialLoanSummary?.loan
     var name by remember { mutableStateOf(initialLoan?.name ?: "") }
-    var amount by remember { mutableStateOf(initialLoan?.amount?.let { String.format("%.2f", it).trimEnd('0').trimEnd('.') } ?: "") }
-    // selectedType hoisted to MainScreen
+    var amount by remember {
+        mutableStateOf(
+            initialLoanSummary?.initialAmount?.let {
+                String.format(java.util.Locale.US, "%.2f", it).trimEnd('0').trimEnd('.')
+            } ?: ""
+        )
+    }
     var description by remember { mutableStateOf(initialLoan?.description ?: "") }
-    var selectedAccountId by remember { mutableStateOf<String?>(null) } 
-    var excludeFromSummary by remember { mutableStateOf(initialLoan?.excludeFromSummary ?: false) }    
-    // Fee State
+    var selectedAccountId by remember { mutableStateOf<String?>(null) }
+    var excludeFromSummary by remember { mutableStateOf(initialLoan?.excludeFromSummary ?: false) }
+    var selectedFeeConfigId by remember { mutableStateOf<String?>(null) }
     var selectedFeeConfigName by remember { mutableStateOf<String?>(null) }
     var feeAmount by remember { mutableStateOf("") }
     var isCustomFee by remember { mutableStateOf(false) }
-    
-    // Confirmation dialog state for saving without account
+
     var showNoAccountConfirmation by remember { mutableStateOf(false) }
 
-    var date by remember { mutableStateOf(if (initialLoan != null) Instant.ofEpochMilli(initialLoan.createdAt).atZone(ZoneId.systemDefault()).toLocalDate() else LocalDate.now()) }
-    
+    var date by remember {
+        mutableStateOf(
+            if (initialLoan != null) Instant.ofEpochMilli(initialLoan.createdAt).atZone(ZoneOffset.UTC).toLocalDate()
+            else LocalDate.now()
+        )
+    }
+
     var showDatePicker by remember { mutableStateOf(false) }
     val datePickerState = rememberDatePickerState(
         initialSelectedDateMillis = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
     )
 
-    // Calculate Fee
-    val currentAccount = accounts.find { it.id == selectedAccountId }
+    val currentAccountWithFees = accounts.find { it.account.id == selectedAccountId }
 
 // Fee calculation moved to FeeSelector interaction
 
@@ -260,10 +266,16 @@ fun LoanInputScreen(
                 // Account Selector
                 val accountLabel = if (selectedType == LoanType.LEND) "Pay From Account" else "Deposit To Account"
                 AccountSelector(
-                    accounts = accounts,
+                    accounts = accounts.map { it.account },
                     accountBalances = accountBalances,
                     selectedAccountId = selectedAccountId,
-                    onAccountSelected = { selectedAccountId = it },
+                    onAccountSelected = {
+                        selectedAccountId = it
+                        selectedFeeConfigId = null
+                        selectedFeeConfigName = null
+                        feeAmount = ""
+                        isCustomFee = false
+                    },
                     currency = currency,
                     title = accountLabel
                 )
@@ -273,13 +285,15 @@ fun LoanInputScreen(
                     Spacer(Modifier.height(16.dp))
                     val parsedAmount = (if (MathParser.hasMathOperator(amount)) MathParser.evaluate(amount) else amount.toDoubleOrNull()) ?: 0.0
                     FeeSelector(
-                        account = currentAccount,
+                        feeConfigs = currentAccountWithFees?.sortedFeeConfigs ?: emptyList(),
                         transactionAmount = parsedAmount,
                         currency = currency,
+                        selectedFeeConfigId = selectedFeeConfigId,
                         selectedConfigName = selectedFeeConfigName,
                         currentFeeAmount = feeAmount,
                         isCustomFee = isCustomFee,
-                        onFeeChanged = { n, amt, isCustom ->
+                        onFeeChanged = { id, n, amt, isCustom ->
+                            selectedFeeConfigId = id
                             selectedFeeConfigName = n
                             feeAmount = amt
                             isCustomFee = isCustom
@@ -339,9 +353,10 @@ fun LoanInputScreen(
             val performSave = {
                 val amt = if (MathParser.hasMathOperator(amount)) MathParser.evaluate(amount) else amount.toDoubleOrNull()
                 val fee = if (selectedAccountId != null) feeAmount.toDoubleOrNull() ?: 0.0 else 0.0
-                val finalFeeConfigName = if (selectedAccountId != null) selectedFeeConfigName else null
+                val finalFeeConfigId = if (selectedAccountId != null && fee > 0.0) selectedFeeConfigId else null
+                val finalFeeConfigName = if (selectedAccountId != null && fee > 0.0) selectedFeeConfigName else null
                 if (name.isNotBlank() && amt != null) {
-                    onSave(name, amt, selectedType, description.ifBlank { null }, selectedAccountId, fee, finalFeeConfigName, date, excludeFromSummary)
+                    onSave(name, amt, selectedType, description.ifBlank { null }, selectedAccountId, fee, finalFeeConfigId, finalFeeConfigName, date, excludeFromSummary)
                 }
             }
             

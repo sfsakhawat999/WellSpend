@@ -86,9 +86,11 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.material3.Surface
-import com.h2.wellspend.data.Expense
+import com.h2.wellspend.data.AccountWithFeeConfigs
 import com.h2.wellspend.data.RecurringFrequency
 import com.h2.wellspend.data.SystemCategory
+import com.h2.wellspend.data.Transaction
+import com.h2.wellspend.data.TransactionType
 import com.h2.wellspend.ui.getIconByName
 import java.time.Instant
 import java.time.LocalDate
@@ -103,7 +105,7 @@ import kotlin.math.roundToInt
 @Composable
 fun TransactionForm(
         currency: String,
-        accounts: List<com.h2.wellspend.data.Account>,
+        accounts: List<AccountWithFeeConfigs>,
         accountBalances: Map<String, Double>,
         categories: List<Category>,
         onAdd:
@@ -112,50 +114,50 @@ fun TransactionForm(
                         String,
                         Category?,
                         String,
+                        String?,
                         Boolean,
                         RecurringFrequency,
-                        com.h2.wellspend.data.TransactionType,
+                        TransactionType,
                         String?,
                         String?,
                         Double,
+                        String?,
                         String?,
                         String?) -> Unit,
         onCancel: () -> Unit,
         onReorder: (List<Category>) -> Unit,
         onAddCategory: (Category) -> Unit,
-        initialExpense: Expense? = null,
-        initialTransactionType: com.h2.wellspend.data.TransactionType? = null,
+        initialTransaction: Transaction? = null,
+        initialTransactionType: TransactionType? = null,
         initialFrequency: RecurringFrequency? = null,
         isRecurringConfigMode: Boolean = false
 ) {
         var amount by remember {
                 mutableStateOf(
-                        initialExpense?.amount?.let {
-                                String.format("%.2f", it).trimEnd('0').trimEnd('.')
+                        initialTransaction?.amount?.let {
+                                String.format(Locale.US, "%.2f", it).trimEnd('0').trimEnd('.')
                         }
                                 ?: ""
                 )
         }
-        var title by remember { mutableStateOf(initialExpense?.title ?: "") }
-        var note by remember { mutableStateOf(initialExpense?.note ?: "") }
+        var title by remember { mutableStateOf(initialTransaction?.title ?: "") }
+        var note by remember { mutableStateOf(initialTransaction?.note ?: "") }
         var category by remember {
-                mutableStateOf(categories.find { it.id == initialExpense?.category } ?: categories.find { it.name == initialExpense?.category })
-        }
-        var date by remember {
-                mutableStateOf(initialExpense?.date?.substring(0, 10) ?: LocalDate.now().toString())
-        } // YYYY-MM-DD
-        var time by remember {
                 mutableStateOf(
-                        if (initialExpense?.date != null && initialExpense.date.length > 10)
-                                initialExpense.date.substring(11, 16)
-                        else null
+                        initialTransaction?.categoryId?.let { id -> categories.find { it.id == id } }
                 )
         }
+        var date by remember {
+                mutableStateOf(initialTransaction?.date?.take(10) ?: LocalDate.now().toString())
+        }
+        var time by remember {
+                mutableStateOf(initialTransaction?.time)
+        }
 
-        var frequency by remember { mutableStateOf(initialFrequency) } // Default null
+        var frequency by remember { mutableStateOf(initialFrequency) }
         var isRecurring by remember {
                 mutableStateOf(isRecurringConfigMode || (initialFrequency != null))
-        } // Default true if config mode or editing a recurring transaction
+        }
         var showDatePicker by remember { mutableStateOf(false) }
         var showTimePicker by remember { mutableStateOf(false) }
         var wasTimeAutoSelected by remember { mutableStateOf(false) }
@@ -163,59 +165,46 @@ fun TransactionForm(
         var showAddCategoryDialog by remember { mutableStateOf(false) }
         var showTypeDropdown by remember { mutableStateOf(false) }
         var showAdvancedOptions by remember {
-                mutableStateOf(initialExpense != null || isRecurringConfigMode)
-        } // Expand if editing or config mode
+                mutableStateOf(initialTransaction != null || isRecurringConfigMode)
+        }
         val datePickerState = rememberDatePickerState()
 
-        // New State
         var transactionType by remember {
                 mutableStateOf(
-                        initialExpense?.transactionType
+                        initialTransaction?.transactionType
                                 ?: initialTransactionType
-                                        ?: com.h2.wellspend.data.TransactionType.EXPENSE
+                                        ?: TransactionType.EXPENSE
                 )
         }
         var accountId by remember {
-                mutableStateOf(if (initialExpense != null) initialExpense.accountId else null)
+                mutableStateOf(if (initialTransaction != null) initialTransaction.accountId else null)
         }
         var targetAccountId by remember {
                 mutableStateOf(
-                        if (initialExpense != null) initialExpense.transferTargetAccountId else null
+                        if (initialTransaction != null) initialTransaction.transferTargetAccountId else null
                 )
         }
 
-        // Fee State
+        var selectedFeeConfigId by remember {
+                mutableStateOf(initialTransaction?.feeConfigId)
+        }
         var selectedFeeConfigName by remember {
-                mutableStateOf<String?>(initialExpense?.feeConfigName)
-        } // "Custom" or config name
-        var feeAmount by remember { mutableStateOf(initialExpense?.feeAmount?.toString() ?: "0.0") }
-        var isCustomFee by remember { mutableStateOf(initialExpense?.feeConfigName == "Custom") }
+                mutableStateOf(initialTransaction?.feeConfigName)
+        }
+        var feeAmount by remember { mutableStateOf(initialTransaction?.feeAmount?.toString() ?: "0.0") }
+        var isCustomFee by remember { mutableStateOf(initialTransaction?.feeConfigName == "Custom") }
 
-        // Confirmation dialog state for saving without account
         var showNoAccountConfirmation by remember { mutableStateOf(false) }
 
-        // Helper to calculate fee based on account rule
-        val currentAccount = accounts.find { it.id == accountId }
+        val currentAccountWithFees = accounts.find { it.account.id == accountId }
 
-        // Auto-update fee when account or amount changes, unless custom
-        // Fee calculation moved to FeeSelector interaction
-
-        // Filter out TransactionFee and Loan from selection
-        // Filter out System categories from selection (Loan, TransactionFee, BalanceAdjustment,
-        // Others)
-        // Filter out System categories from selection (Loan, TransactionFee, BalanceAdjustment,
-        // Others)
         val filteredCategories =
                 remember(categories) {
-                        val systemNames =
-                                setOf("Others", "Loan", "TransactionFee", "BalanceAdjustment")
-                        categories.filter { !it.isSystem && !systemNames.contains(it.name) }
+                        categories.filter { !it.isInternalSystem }
                 }
 
-        // Ensure selected category is valid
-        // Update category if selected category becomes invalid or removed
         LaunchedEffect(filteredCategories) {
-                if (category != null && !filteredCategories.contains(category)) {
+                if (category != null && filteredCategories.none { it.id == category!!.id }) {
                         category = null
                 }
         }
@@ -240,9 +229,7 @@ fun TransactionForm(
                                                 datePickerState.selectedDateMillis?.let { millis ->
                                                         date =
                                                                 Instant.ofEpochMilli(millis)
-                                                                        .atZone(
-                                                                                ZoneId.systemDefault()
-                                                                        )
+                                                                        .atZone(ZoneOffset.UTC)
                                                                         .toLocalDate()
                                                                         .toString()
                                                 }
@@ -264,11 +251,11 @@ fun TransactionForm(
         if (showAddCategoryDialog) {
                 CategoryDialog(
                         initialCategory = null,
-                        usedCategoryNames = categories.map { it.name }.toSet(),
+                        usedCategoryNames = categories.map { it.name.trim().lowercase() }.toSet(),
                         onDismiss = { showAddCategoryDialog = false },
                         onConfirm = { newCategory ->
                                 onAddCategory(newCategory)
-                                category = newCategory // Auto select
+                                category = newCategory
                                 showAddCategoryDialog = false
                         }
                 )
@@ -296,7 +283,7 @@ fun TransactionForm(
                                 )
                         }
 
-                        if (initialExpense != null) {
+                        if (initialTransaction != null) {
                                 val titlePrefix =
                                         if (isRecurringConfigMode) "Recurring " else "Edit "
                                 Text(
@@ -639,23 +626,28 @@ fun TransactionForm(
 
                         // Account Selection
                         AccountSelector(
-                                accounts = accounts,
+                                accounts = accounts.map { it.account },
                                 accountBalances = accountBalances,
                                 selectedAccountId = accountId,
-                                onAccountSelected = { accountId = it },
+                                onAccountSelected = {
+                                        accountId = it
+                                        if (targetAccountId == it) targetAccountId = null
+                                        selectedFeeConfigId = null
+                                        selectedFeeConfigName = null
+                                        feeAmount = "0.0"
+                                        isCustomFee = false
+                                },
                                 currency = currency,
                                 title =
-                                        if (transactionType ==
-                                                        com.h2.wellspend.data.TransactionType.INCOME
-                                        )
+                                        if (transactionType == TransactionType.INCOME)
                                                 "To Account"
                                         else "From Account"
                         )
                         Spacer(modifier = Modifier.height(24.dp))
 
-                        if (transactionType == com.h2.wellspend.data.TransactionType.TRANSFER) {
+                        if (transactionType == TransactionType.TRANSFER) {
                                 AccountSelector(
-                                        accounts = accounts.filter { it.id != accountId },
+                                        accounts = accounts.map { it.account }.filter { it.id != accountId },
                                         accountBalances = accountBalances,
                                         selectedAccountId = targetAccountId,
                                         onAccountSelected = { targetAccountId = it },
@@ -682,7 +674,7 @@ fun TransactionForm(
                         }
 
                         // Advanced Options Toggle
-                        if (!isRecurringConfigMode && initialExpense == null) {
+                        if (!isRecurringConfigMode && initialTransaction == null) {
                                 Row(
                                         modifier =
                                                 Modifier.fillMaxWidth()
@@ -726,13 +718,15 @@ fun TransactionForm(
                                         ) {
                                                 val parsedAmount = (if (MathParser.hasMathOperator(amount)) MathParser.evaluate(amount) else amount.toDoubleOrNull()) ?: 0.0
                                                 FeeSelector(
-                                                         account = currentAccount,
+                                                         feeConfigs = currentAccountWithFees?.sortedFeeConfigs ?: emptyList(),
                                                          transactionAmount = parsedAmount,
                                                          currency = currency,
+                                                         selectedFeeConfigId = selectedFeeConfigId,
                                                          selectedConfigName = selectedFeeConfigName,
                                                          currentFeeAmount = feeAmount,
                                                          isCustomFee = isCustomFee,
-                                                         onFeeChanged = { name, amt, isCustom ->
+                                                         onFeeChanged = { id, name, amt, isCustom ->
+                                                                 selectedFeeConfigId = id
                                                                  selectedFeeConfigName = name
                                                                  feeAmount = amt
                                                                  isCustomFee = isCustom
@@ -868,10 +862,7 @@ fun TransactionForm(
                                                                         RoundedCornerShape(12.dp)
                                                                 )
                                                                 .clickable {
-                                                                        if (time == null &&
-                                                                                        initialExpense ==
-                                                                                                null
-                                                                        ) {
+                                                                        if (time == null && initialTransaction == null) {
                                                                                 val cal =
                                                                                         java.util
                                                                                                 .Calendar
@@ -1025,7 +1016,7 @@ fun TransactionForm(
                                                         }
                                                 }
                                                 Spacer(modifier = Modifier.height(24.dp))
-                                        } else if (initialExpense == null) {
+                                        } else if (initialTransaction == null) {
                                                 Row(
                                                         modifier = Modifier.fillMaxWidth(),
                                                         verticalAlignment =
@@ -1100,36 +1091,34 @@ fun TransactionForm(
                                                 if (accountId != null)
                                                         feeAmount.toDoubleOrNull() ?: 0.0
                                                 else 0.0
-                                        val finalFeeConfigName =
-                                                if (accountId != null) selectedFeeConfigName
+                                        val finalFeeConfigId =
+                                                if (accountId != null && feeVal > 0.0 && !isCustomFee) selectedFeeConfigId
                                                 else null
+                                        val finalFeeConfigName =
+                                                if (accountId != null && feeVal > 0.0) {
+                                                        if (isCustomFee) "Custom" else selectedFeeConfigName
+                                                } else null
                                         val finalCategory =
-                                                if (transactionType ==
-                                                                com.h2.wellspend.data
-                                                                        .TransactionType.EXPENSE
-                                                ) {
+                                                if (transactionType == TransactionType.EXPENSE) {
                                                         category
                                                                 ?: categories.find {
-                                                                        it.name ==
-                                                                                SystemCategory
-                                                                                        .Others.name
+                                                                        it.systemKey == SystemCategory.Others.name
                                                                 }
                                                 } else null
-
-                                        val finalDate =
-                                                if (time != null) "${date}T${time}:00" else date
 
                                         onAdd(
                                                 amountVal,
                                                 title,
                                                 finalCategory,
-                                                finalDate,
+                                                date,
+                                                time,
                                                 isRecurring,
                                                 frequency ?: RecurringFrequency.MONTHLY,
                                                 transactionType,
                                                 accountId,
                                                 targetAccountId,
                                                 feeVal,
+                                                finalFeeConfigId,
                                                 finalFeeConfigName,
                                                 note
                                         )
@@ -1443,7 +1432,7 @@ fun CategoryGrid(
                                                 }
                                         } else {
                                                 val cat = categories[index]
-                                                key(cat.name) { // Use unique key
+                                                key(cat.id) {
                                                         val isDragged = draggedItem == cat
                                                         val isSelected = selectedCategory == cat
 

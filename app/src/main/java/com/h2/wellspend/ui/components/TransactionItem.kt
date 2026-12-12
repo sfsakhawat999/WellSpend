@@ -47,9 +47,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.h2.wellspend.data.Account
 import com.h2.wellspend.data.Category
-import com.h2.wellspend.data.Expense
 import com.h2.wellspend.data.Loan
-import com.h2.wellspend.data.SystemCategory
+import com.h2.wellspend.data.Transaction
 import com.h2.wellspend.data.TransactionType
 import com.h2.wellspend.ui.getIconByName
 import com.h2.wellspend.ui.performWiggle
@@ -64,14 +63,14 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TransactionItem(
-    transaction: Expense,
+    transaction: Transaction,
     accounts: List<Account>,
     loans: List<Loan>,
     categories: List<Category>,
     currency: String,
-    onEdit: (Expense) -> Unit,
+    onEdit: (Transaction) -> Unit,
     onDelete: (String) -> Unit,
-    onTransactionClick: (Expense) -> Unit = {},
+    onTransactionClick: (Transaction) -> Unit = {},
     modifier: Modifier = Modifier,
     shape: Shape = RoundedCornerShape(12.dp),
     backgroundShape: Shape = shape
@@ -81,24 +80,18 @@ fun TransactionItem(
     val loanName = if (transaction.loanId != null) {
         loans.find { it.id == transaction.loanId }?.name
     } else null
-    
-    val categoryObj = remember(transaction.category, categories) {
-        categories.find { it.id == transaction.category } ?: categories.find { it.name == transaction.category }
+
+    val categoryObj = remember(transaction.categoryId, categories) {
+        transaction.categoryId?.let { id -> categories.find { it.id == id } }
     }
-    val categoryName = categoryObj?.name ?: transaction.category
+    val categoryName = categoryObj?.name ?: "Others"
 
     val isIncome = transaction.transactionType == TransactionType.INCOME
     val isTransfer = transaction.transactionType == TransactionType.TRANSFER
-    
-    // Check if this is a balance adjustment (non-editable)
-    val isBalanceAdjustment = transaction.category == SystemCategory.BalanceAdjustment.name
-    
-    // Check if this is an initial loan transaction (non-editable/deletable)
-    // These are the automatic transactions created when a loan is created
-    val isInitialLoanTransaction = transaction.loanId != null && transaction.title.startsWith("New Loan:")
-    
-    // Combine flags for actions that should be disabled
-    val isNonEditable = isBalanceAdjustment || isInitialLoanTransaction
+
+    val isBalanceAdjustment = transaction.isBalanceAdjustment
+    val isInitialLoanTransaction = transaction.isInitialLoanTransaction
+    val isNonEditable = !transaction.isEditable
     
     // Display text for description: "Category: Description" format
     val displayDesc = when {
@@ -271,7 +264,7 @@ fun TransactionItem(
             val transactionIcon = when {
                 isIncome -> Icons.Default.AttachMoney
                 isTransfer -> Icons.AutoMirrored.Filled.CompareArrows
-                else -> getIconByName(categoryObj?.iconName ?: transaction.category)
+                else -> getIconByName(categoryObj?.iconName ?: "Label")
             }
             
             val iconTint = when {

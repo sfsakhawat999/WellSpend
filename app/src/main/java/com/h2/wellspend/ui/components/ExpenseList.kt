@@ -1,230 +1,254 @@
 package com.h2.wellspend.ui.components
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.expandVertically
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.height
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.draggable
+import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.AttachMoney
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
-import com.h2.wellspend.ui.getGroupedItemShape
-import com.h2.wellspend.ui.getGroupedItemBackgroundShape
-import com.h2.wellspend.ui.theme.cardBackgroundColor
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.h2.wellspend.data.Account
+import com.h2.wellspend.data.Budget
+import com.h2.wellspend.data.BudgetPeriod
 import com.h2.wellspend.data.Category
-import com.h2.wellspend.data.Expense
-import com.h2.wellspend.ui.getIconByName
+import com.h2.wellspend.data.Loan
 import com.h2.wellspend.data.SystemCategory
-import java.time.format.DateTimeFormatter
-import java.time.LocalDate
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.draggable
-import androidx.compose.foundation.gestures.rememberDraggableState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.ui.unit.IntOffset
-import kotlin.math.roundToInt
-import androidx.compose.foundation.layout.offset
-import androidx.compose.runtime.rememberCoroutineScope
-import kotlinx.coroutines.launch
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.key
-import kotlinx.coroutines.delay
-import androidx.compose.ui.graphics.toArgb
-import java.util.Locale
 import com.h2.wellspend.data.TimeRange
+import com.h2.wellspend.data.Transaction
+import com.h2.wellspend.data.TransactionType
+import com.h2.wellspend.ui.getGroupedItemBackgroundShape
+import com.h2.wellspend.ui.getGroupedItemShape
+import com.h2.wellspend.ui.getIconByName
+import com.h2.wellspend.ui.theme.cardBackgroundColor
+import com.h2.wellspend.utils.MoneyUtils
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.DayOfWeek
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+import kotlin.math.roundToInt
 
 enum class GroupingMode {
     CATEGORY, ACCOUNT
 }
 
-private fun String.capitalize(): String {
-    return this.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+private sealed interface ExpenseDisplayRow {
+    val stableKey: String
+
+    data class Regular(val transaction: Transaction) : ExpenseDisplayRow {
+        override val stableKey: String get() = transaction.id
+    }
+
+    data class FeeEntry(val parent: Transaction) : ExpenseDisplayRow {
+        override val stableKey: String get() = "fee_${parent.id}"
+    }
+
+    data class AccountFeeSummary(val accountId: String?, val totalFees: Double) : ExpenseDisplayRow {
+        override val stableKey: String get() = "total_fees_${accountId ?: "unassigned"}"
+    }
+}
+
+private fun String.capitalizeLabel(): String =
+    replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
+
+private fun Budget.matchesTimeRange(timeRange: TimeRange): Boolean = when (period) {
+    BudgetPeriod.DAILY -> timeRange == TimeRange.DAILY
+    BudgetPeriod.WEEKLY -> timeRange == TimeRange.WEEKLY
+    BudgetPeriod.MONTHLY -> timeRange == TimeRange.MONTHLY
+    BudgetPeriod.YEARLY -> timeRange == TimeRange.YEARLY
 }
 
 @Composable
 fun ExpenseList(
-    expenses: List<Expense>,
+    expenses: List<Transaction>,
     categories: List<Category>,
-    accounts: List<com.h2.wellspend.data.Account>,
-    loans: List<com.h2.wellspend.data.Loan>,
-    budgets: List<com.h2.wellspend.data.Budget> = emptyList(),
+    accounts: List<Account>,
+    loans: List<Loan>,
+    budgets: List<Budget> = emptyList(),
     currency: String,
     currentDate: LocalDate,
     onDateChange: (LocalDate) -> Unit,
     timeRange: TimeRange,
-
     onTimeRangeChange: (TimeRange) -> Unit,
     customDateRange: Pair<LocalDate, LocalDate>? = null,
     onCustomDateRangeChange: (Pair<LocalDate, LocalDate>) -> Unit = {},
     onDelete: (String) -> Unit,
-    onEdit: (Expense) -> Unit,
-    onTransactionClick: (Expense) -> Unit = {},
+    onEdit: (Transaction) -> Unit,
+    onTransactionClick: (Transaction) -> Unit = {},
     state: LazyListState = rememberLazyListState(),
     headerContent: @Composable () -> Unit = {},
     groupingMode: GroupingMode = GroupingMode.CATEGORY,
     onGroupingChange: (GroupingMode) -> Unit = {},
-    startOfWeek: java.time.DayOfWeek = java.time.DayOfWeek.MONDAY,
+    startOfWeek: DayOfWeek = DayOfWeek.MONDAY,
     expandedIds: List<String> = emptyList(),
     onToggleExpand: (String) -> Unit = {}
 ) {
-    // Header Content Helper
     fun getAccountColor(accountId: String): Color {
         val accountColors = listOf(
-            Color(0xFF4CAF50), Color(0xFF2196F3), Color(0xFFFFC107), Color(0xFFE91E63), 
+            Color(0xFF4CAF50), Color(0xFF2196F3), Color(0xFFFFC107), Color(0xFFE91E63),
             Color(0xFF9C27B0), Color(0xFF00BCD4), Color(0xFF8BC34A), Color(0xFFFF5722),
             Color(0xFF795548), Color(0xFF607D8B)
         )
-        val index = kotlin.math.abs(accountId.hashCode()) % accountColors.size
-        return accountColors[index]
+        return accountColors[kotlin.math.abs(accountId.hashCode()) % accountColors.size]
     }
 
-    // Flatten expenses to include virtual fees
-    val displayExpenses = remember(expenses) {
-        expenses.flatMap { expense ->
-            val list = mutableListOf<Expense>()
-            // Only add base item if it is explicitly an EXPENSE
-            if (expense.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE) {
-                list.add(expense)
-            }
-            // Always add fee item if present
-            if (expense.feeAmount > 0) {
-                list.add(
-                    expense.copy(
-                        id = "fee_${expense.id}",
-                        amount = expense.feeAmount,
-                        category = SystemCategory.TransactionFee.name,
-                        title = "Fee for ${
-                            if (expense.title.isNotBlank()) expense.title else
-                            when (expense.transactionType) {
-                                com.h2.wellspend.data.TransactionType.INCOME -> "Income"
-                                com.h2.wellspend.data.TransactionType.TRANSFER -> "Transfer"
-                                else -> "Expense"
-                            }
-                        }",
-                        feeAmount = 0.0, // Virtual item has no fee on itself
-                        transactionType = com.h2.wellspend.data.TransactionType.EXPENSE // Fees are always Expenses
-                    )
-                )
-            }
-            list
-        }
+    val feeCategoryId = remember(categories) {
+        categories.find { it.systemKey == SystemCategory.TransactionFee.name }?.id
+            ?: SystemCategory.TransactionFee.name
+    }
+    val othersCategoryId = remember(categories) {
+        categories.find { it.systemKey == SystemCategory.Others.name }?.id
+            ?: SystemCategory.Others.name
     }
 
-    // Group expenses dynamically
-    val groupedExpenses = remember(displayExpenses, groupingMode) {
+    val groupedExpenses = remember(expenses, groupingMode, feeCategoryId, othersCategoryId) {
         when (groupingMode) {
             GroupingMode.CATEGORY -> {
-                displayExpenses.groupBy { it.category }
-                    .mapValues { entry ->
-                        val total = entry.value.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }.sumOf { it.amount }
-                        val items = entry.value.sortedWith(
-                            compareByDescending<Expense> { it.date }
-                                .thenByDescending { it.timestamp }
-                        )
-                        Pair(total, items)
+                val buckets = linkedMapOf<String, MutableList<ExpenseDisplayRow>>()
+                expenses.forEach { tx ->
+                    if (tx.transactionType == TransactionType.EXPENSE) {
+                        val catId = tx.categoryId ?: othersCategoryId
+                        buckets.getOrPut(catId) { mutableListOf() }.add(ExpenseDisplayRow.Regular(tx))
                     }
-                    .toList()
-                    .sortedByDescending { it.second.first }
+                    if (tx.feeAmount > 0.0) {
+                        buckets.getOrPut(feeCategoryId) { mutableListOf() }.add(ExpenseDisplayRow.FeeEntry(tx))
+                    }
+                }
+                buckets.map { (catId, rows) ->
+                    val sorted = rows.sortedWith(
+                        compareByDescending<ExpenseDisplayRow> { row ->
+                            when (row) {
+                                is ExpenseDisplayRow.Regular -> row.transaction.date
+                                is ExpenseDisplayRow.FeeEntry -> row.parent.date
+                                is ExpenseDisplayRow.AccountFeeSummary -> ""
+                            }
+                        }.thenByDescending { row ->
+                            when (row) {
+                                is ExpenseDisplayRow.Regular -> row.transaction.time ?: ""
+                                is ExpenseDisplayRow.FeeEntry -> row.parent.time ?: ""
+                                is ExpenseDisplayRow.AccountFeeSummary -> ""
+                            }
+                        }.thenByDescending { row ->
+                            when (row) {
+                                is ExpenseDisplayRow.Regular -> row.transaction.createdAt
+                                is ExpenseDisplayRow.FeeEntry -> row.parent.createdAt
+                                is ExpenseDisplayRow.AccountFeeSummary -> Long.MIN_VALUE
+                            }
+                        }
+                    )
+                    val total = MoneyUtils.sum(
+                        sorted.map { row ->
+                            when (row) {
+                                is ExpenseDisplayRow.Regular -> row.transaction.amount
+                                is ExpenseDisplayRow.FeeEntry -> row.parent.feeAmount
+                                is ExpenseDisplayRow.AccountFeeSummary -> row.totalFees
+                            }
+                        }
+                    )
+                    catId to (total to sorted)
+                }.sortedByDescending { it.second.first }
             }
+
             GroupingMode.ACCOUNT -> {
-                expenses.groupBy { it.accountId } // Use original expenses to avoid duplicate fee items
-                    .mapValues { (accountId, list) ->
-                        // Calculate total expense amount
-                        val totalExpense = list.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }.sumOf { it.amount }
-                        val totalFees = list.sumOf { it.feeAmount }
-                        val totalGroup = totalExpense + totalFees
+                expenses.groupBy { it.accountId }
+                    .map { (accountId, list) ->
+                        val totalExpense = MoneyUtils.sum(
+                            list.filter { it.transactionType == TransactionType.EXPENSE }.map { it.amount }
+                        )
+                        val totalFees = MoneyUtils.sum(list.map { it.feeAmount })
+                        val totalGroup = MoneyUtils.round(totalExpense + totalFees)
 
-                        // Sort regular items (Exclude non-expenses like Transfers/Incomes, they only contribute fees)
-                        val sortedItems = list.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }
+                        val rows = list
+                            .filter { it.transactionType == TransactionType.EXPENSE }
                             .sortedWith(
-                                compareByDescending<Expense> { it.date }
-                                    .thenByDescending { it.timestamp }
-                            ).toMutableList()
-
-                        // Add synthetic total fee item if needed
-                        if (totalFees > 0) {
-                            val feeItem = Expense(
-                                id = "total_fees_${accountId ?: "unassigned"}",
-                                amount = totalFees,
-                                category = SystemCategory.TransactionFee.name,
-                                title = "Transaction Fee",
-                                date = java.time.LocalDate.now().toString(), // Helper date for display
-                                timestamp = Long.MIN_VALUE, // Ensure it's at the end if sorted again, or just separate
-                                note = "Total transaction fees for this account",
-                                transactionType = com.h2.wellspend.data.TransactionType.EXPENSE
+                                compareByDescending<Transaction> { it.date }
+                                    .thenByDescending { it.time ?: "" }
+                                    .thenByDescending { it.createdAt }
                             )
-                            sortedItems.add(feeItem)
+                            .map<Transaction, ExpenseDisplayRow> { ExpenseDisplayRow.Regular(it) }
+                            .toMutableList()
+
+                        if (totalFees > 0.0) {
+                            rows.add(ExpenseDisplayRow.AccountFeeSummary(accountId, totalFees))
                         }
 
-                        Pair(totalGroup, sortedItems)
+                        (accountId ?: "unassigned_account") to (totalGroup to rows)
                     }
-                    .toList()
                     .sortedByDescending { it.second.first }
             }
         }
     }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-
-
         LazyColumn(
             state = state,
-            modifier = Modifier
-                .fillMaxWidth(),
-            contentPadding = PaddingValues(bottom = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()), // Space for FAB + NavBar
+            modifier = Modifier.fillMaxWidth(),
+            contentPadding = PaddingValues(
+                bottom = 96.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Date Selector
             item {
                 DateSelector(
                     currentDate = currentDate,
@@ -237,54 +261,59 @@ fun ExpenseList(
                 )
             }
 
-            // Header (Chart)
             item {
                 Box(modifier = Modifier.padding(horizontal = 16.dp)) {
                     headerContent()
                 }
             }
-            
-            // Grouping Toggle
+
             item {
-                 Row(
-                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp).padding(horizontal = 16.dp),
-                     horizontalArrangement = Arrangement.End,
-                     verticalAlignment = Alignment.CenterVertically
-                 ) {
-                     Text(
-                         text = "Group by:",
-                         style = MaterialTheme.typography.labelMedium,
-                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                         modifier = Modifier.padding(end = 8.dp)
-                     )
-                     
-                     Row(
-                         modifier = Modifier
-                             .clip(RoundedCornerShape(8.dp))
-                             .background(MaterialTheme.colorScheme.surfaceVariant)
-                             .border(1.dp, MaterialTheme.colorScheme.outline.copy(alpha=0.3f), RoundedCornerShape(8.dp))
-                     ) {
-                         listOf(GroupingMode.CATEGORY, GroupingMode.ACCOUNT).forEach { mode ->
-                             val isSelected = groupingMode == mode
-                             val bgColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
-                             val textColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
-                             
-                             Box(
-                                 modifier = Modifier
-                                     .clickable { onGroupingChange(mode) }
-                                     .background(bgColor)
-                                     .padding(horizontal = 12.dp, vertical = 6.dp)
-                             ) {
-                                 Text(
-                                     text = mode.name.lowercase().capitalize(),
-                                     style = MaterialTheme.typography.labelMedium,
-                                     color = textColor,
-                                     fontWeight = if(isSelected) FontWeight.Bold else FontWeight.Normal
-                                 )
-                             }
-                         }
-                     }
-                 }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .padding(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Group by:",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(end = 8.dp)
+                    )
+
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant)
+                            .border(
+                                1.dp,
+                                MaterialTheme.colorScheme.outline.copy(alpha = 0.3f),
+                                RoundedCornerShape(8.dp)
+                            )
+                    ) {
+                        listOf(GroupingMode.CATEGORY, GroupingMode.ACCOUNT).forEach { mode ->
+                            val isSelected = groupingMode == mode
+                            val bgColor = if (isSelected) MaterialTheme.colorScheme.primary else Color.Transparent
+                            val textColor = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant
+
+                            Box(
+                                modifier = Modifier
+                                    .clickable { onGroupingChange(mode) }
+                                    .background(bgColor)
+                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = mode.name.lowercase().capitalizeLabel(),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = textColor,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (groupedExpenses.isEmpty()) {
@@ -303,70 +332,60 @@ fun ExpenseList(
                     }
                 }
             } else {
-                items(groupedExpenses) { (groupKey, data) ->
+                items(groupedExpenses, key = { it.first }) { (groupKey, data) ->
                     val (total, items) = data
-                    
-                    // DATA MAPPING
+
                     val displayCategory = if (groupingMode == GroupingMode.CATEGORY) {
-                        val categoryId = groupKey ?: "Uncategorized"
-                        categories.find { it.id == categoryId } 
-                            ?: categories.find { it.name == categoryId }
-                            ?: Category(id = categoryId, name = categoryId, iconName = "Help", color = 0xFF9ca3af, isSystem = false)
+                        categories.find { it.id == groupKey }
+                            ?: Category(
+                                id = groupKey,
+                                name = groupKey,
+                                iconName = "Label",
+                                color = 0xFF9ca3af,
+                                isSystem = false
+                            )
                     } else {
-                        // ACCOUNT MODE
-                        val accountId = groupKey
-                        val account = accounts.find { it.id == accountId }
+                        val account = accounts.find { it.id == groupKey }
                         if (account != null) {
                             Category(
                                 id = account.id,
                                 name = account.name,
-                                iconName = "Bank", // Use generic bank icon
+                                iconName = "Bank",
                                 color = getAccountColor(account.id).toArgb().toLong(),
                                 isSystem = false
                             )
                         } else {
-                            // Null Account (e.g. Cash or Unassigned)
                             Category(
-                                id = "Unknown",
-                                name = "Unknown Account",
+                                id = "unassigned_account",
+                                name = "Unassigned Account",
                                 iconName = "Money",
                                 color = 0xFF9ca3af,
                                 isSystem = false
                             )
                         }
                     }
-                    
-                    // Budgets only apply in Category Mode
+
+                    // Budgets apply in Category mode and match both category and configured BudgetPeriod
                     val displayBudget = if (groupingMode == GroupingMode.CATEGORY) {
-                         budgets.find { it.category == displayCategory.id } ?: budgets.find { it.category == displayCategory.name }
+                        budgets.find { it.categoryId == displayCategory.id && it.matchesTimeRange(timeRange) }
                     } else null
 
-                        Box(modifier = Modifier.padding(horizontal = 16.dp)) {
-                            ExpenseCategoryItem(
-                                category = displayCategory,
-                                total = total,
-                                items = items,
-                                accounts = accounts,
-                                loans = loans,
-                                currency = currency,
-                                budget = displayBudget,
-                                onDelete = onDelete,
-                                onEdit = { expense ->
-                                    if (expense.id.startsWith("fee_")) {
-                                        val realId = expense.id.removePrefix("fee_")
-                                        val realExpense = expenses.find { it.id == realId }
-                                        if (realExpense != null) {
-                                            onEdit(realExpense)
-                                        }
-                                    } else {
-                                        onEdit(expense)
-                                    }
-                                },
-                                onTransactionClick = onTransactionClick, // Pass it down
-                                isExpanded = expandedIds.contains(groupKey ?: ""),
-                                onToggleExpand = { onToggleExpand(groupKey ?: "") }
-                            )
-                        }
+                    Box(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        ExpenseCategoryItem(
+                            category = displayCategory,
+                            total = total,
+                            items = items,
+                            accounts = accounts,
+                            loans = loans,
+                            currency = currency,
+                            budget = displayBudget,
+                            onDelete = onDelete,
+                            onEdit = onEdit,
+                            onTransactionClick = onTransactionClick,
+                            isExpanded = expandedIds.contains(groupKey),
+                            onToggleExpand = { onToggleExpand(groupKey) }
+                        )
+                    }
                 }
                 item {
                     Box(
@@ -388,57 +407,17 @@ fun ExpenseList(
 }
 
 @Composable
-fun FeeItem(
-    expense: Expense,
-    currency: String,
-    onEdit: (Expense) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surfaceVariant) // Slightly different background
-            .clickable { onEdit(expense) } // Editing fee opens parent expense
-            .padding(start = 32.dp, end = 16.dp, top = 8.dp, bottom = 8.dp), // Indented
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Icon(
-                imageVector = Icons.Default.AttachMoney, // Or some other icon?
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.size(16.dp)
-            )
-            Spacer(modifier = Modifier.size(8.dp))
-            Column {
-                Text(
-                    text = "Transaction Fee${if (expense.feeConfigName != null) " (${expense.feeConfigName})" else ""}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-        Text(
-            text = "$currency${String.format("%.2f", expense.feeAmount)}",
-            style = MaterialTheme.typography.bodySmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
-}
-
-@Composable
-fun ExpenseCategoryItem(
+private fun ExpenseCategoryItem(
     category: Category,
     total: Double,
-    items: List<Expense>,
-    accounts: List<com.h2.wellspend.data.Account>,
-    loans: List<com.h2.wellspend.data.Loan>,
+    items: List<ExpenseDisplayRow>,
+    accounts: List<Account>,
+    loans: List<Loan>,
     currency: String,
-    budget: com.h2.wellspend.data.Budget? = null,
+    budget: Budget? = null,
     onDelete: (String) -> Unit,
-    onEdit: (Expense) -> Unit,
-    onTransactionClick: (Expense) -> Unit,
+    onEdit: (Transaction) -> Unit,
+    onTransactionClick: (Transaction) -> Unit,
     isExpanded: Boolean = false,
     onToggleExpand: () -> Unit = {}
 ) {
@@ -450,15 +429,12 @@ fun ExpenseCategoryItem(
             .clip(RoundedCornerShape(16.dp))
             .background(cardBackgroundColor())
     ) {
-        // Header & Budget Wrapper
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clickable { onToggleExpand() }
                 .padding(16.dp)
         ) {
-
-            // Top Row (Icon, Name, Amount)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -511,14 +487,14 @@ fun ExpenseCategoryItem(
                 }
             }
 
-            // Budget Progress Bar (Visible if budget set)
-            if (budget != null) {
+            if (budget != null && budget.limitAmount > 0.0) {
                 val progress = (total / budget.limitAmount).toFloat().coerceIn(0f, 1f)
                 val isOverBudget = total > budget.limitAmount
                 val uiColor = if (isOverBudget) MaterialTheme.colorScheme.error else color
+                val periodLabel = budget.period.name.lowercase().capitalizeLabel()
 
                 Spacer(modifier = Modifier.height(16.dp))
-                
+
                 Column {
                     LinearProgressIndicator(
                         progress = { progress },
@@ -542,7 +518,7 @@ fun ExpenseCategoryItem(
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Limit: $currency${String.format("%.0f", budget.limitAmount)}",
+                            text = "$periodLabel Limit: $currency${String.format("%.0f", budget.limitAmount)}",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp
@@ -552,8 +528,6 @@ fun ExpenseCategoryItem(
             }
         }
 
-
-        // Expanded List
         AnimatedVisibility(
             visible = isExpanded,
             enter = expandVertically() + fadeIn(),
@@ -563,39 +537,33 @@ fun ExpenseCategoryItem(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(MaterialTheme.colorScheme.background)
-                    .padding(top = 2.dp) // Add 1dp separation from header (in addition to gap color)
+                    .padding(top = 2.dp)
             ) {
-                items.forEachIndexed { index, expense ->
-                    // Custom shape logic: If index 0 (Top Item), force Top corners to 0dp (Flat). 
-                    // Otherwise use standard grouped logic (which handles middle/bottom).
-                    // Actually, getGroupedItemShape handles logic for index 0 as Top Rounded. We need to override that.
-                    
+                items.forEachIndexed { index, row ->
                     val standardShape = getGroupedItemShape(index, items.size)
                     val shape = if (index == 0) {
-                        // Keep bottom corners from standard logic (which might be rounded if size==1), force top to 0
-                        // Use copy() to modify specific corners
                         standardShape.copy(
-                            topStart = CornerSize(3.dp), 
+                            topStart = CornerSize(3.dp),
                             topEnd = CornerSize(3.dp)
                         )
                     } else {
                         standardShape
                     }
-                    
+
                     val standardBgShape = getGroupedItemBackgroundShape(index, items.size)
                     val backgroundShape = if (index == 0) {
                         standardBgShape.copy(
-                            topStart = CornerSize(4.dp), 
+                            topStart = CornerSize(4.dp),
                             topEnd = CornerSize(4.dp)
                         )
                     } else {
                         standardBgShape
                     }
-                    
-                    key(expense.id) {
+
+                    key(row.stableKey) {
                         Column(modifier = Modifier.padding(bottom = 2.dp)) {
-                            ExpenseItem(
-                                expense = expense,
+                            ExpenseRowItem(
+                                row = row,
                                 currency = currency,
                                 accounts = accounts,
                                 loans = loans,
@@ -610,78 +578,97 @@ fun ExpenseCategoryItem(
                 }
             }
         }
-}
-
-
-
+    }
 }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun ExpenseItem(
-    expense: Expense,
+private fun ExpenseRowItem(
+    row: ExpenseDisplayRow,
     currency: String,
-    accounts: List<com.h2.wellspend.data.Account>,
-    loans: List<com.h2.wellspend.data.Loan>,
+    accounts: List<Account>,
+    loans: List<Loan>,
     onDelete: (String) -> Unit,
-    onEdit: (Expense) -> Unit,
-    onTransactionClick: (Expense) -> Unit,
+    onEdit: (Transaction) -> Unit,
+    onTransactionClick: (Transaction) -> Unit,
     shape: Shape = RoundedCornerShape(12.dp),
     backgroundShape: Shape = shape
 ) {
-    val date = try {
-        java.time.LocalDate.parse(expense.date.take(10))
-    } catch (e: Exception) {
-        java.time.LocalDate.now()
+    val tx: Transaction? = when (row) {
+        is ExpenseDisplayRow.Regular -> row.transaction
+        is ExpenseDisplayRow.FeeEntry -> row.parent
+        is ExpenseDisplayRow.AccountFeeSummary -> null
     }
-    val formattedDate = if (expense.id.startsWith("total_fees_")) "Monthly Total" else date.format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+    val isFee = row is ExpenseDisplayRow.FeeEntry
+    val isTotalFee = row is ExpenseDisplayRow.AccountFeeSummary
+    val isBalanceAdjustment = tx?.isBalanceAdjustment == true
+    val isInitialLoanTransaction = tx?.isInitialLoanTransaction == true
+
+    val isNonEditable = isTotalFee || isBalanceAdjustment || isInitialLoanTransaction
+    val isNonDeletable = isTotalFee || isFee || isInitialLoanTransaction
+
+    val displayTitle = when (row) {
+        is ExpenseDisplayRow.Regular -> row.transaction.title.ifEmpty { "No title" }
+        is ExpenseDisplayRow.FeeEntry -> {
+            val base = row.parent.title.ifBlank {
+                when (row.parent.transactionType) {
+                    TransactionType.INCOME -> "Income"
+                    TransactionType.TRANSFER -> "Transfer"
+                    TransactionType.EXPENSE -> "Expense"
+                }
+            }
+            "Fee for $base"
+        }
+        is ExpenseDisplayRow.AccountFeeSummary -> "Transaction Fee"
+    }
+
+    val displayAmount = when (row) {
+        is ExpenseDisplayRow.Regular -> row.transaction.amount
+        is ExpenseDisplayRow.FeeEntry -> row.parent.feeAmount
+        is ExpenseDisplayRow.AccountFeeSummary -> row.totalFees
+    }
+
+    val formattedDate = when (row) {
+        is ExpenseDisplayRow.AccountFeeSummary -> "Period Total"
+        else -> try {
+            LocalDate.parse(tx!!.date.take(10)).format(DateTimeFormatter.ofPattern("EEE, MMM d"))
+        } catch (_: Exception) {
+            tx?.date ?: ""
+        }
+    }
+
+    val accountName = tx?.accountId?.let { accId -> accounts.find { it.id == accId }?.name }
+    val loanName = tx?.loanId?.let { lId -> loans.find { it.id == lId }?.name }
+
+    val extraInfo = buildString {
+        if (isFee && tx != null) {
+            when (tx.transactionType) {
+                TransactionType.INCOME -> append(" • Income")
+                TransactionType.TRANSFER -> append(" • Transfer")
+                else -> {}
+            }
+        }
+        if (loanName != null) append(" • Loan: $loanName")
+        if (accountName != null) append(" • $accountName")
+    }
 
     val density = androidx.compose.ui.platform.LocalDensity.current
     val actionWidth = 80.dp
     val actionWidthPx = with(density) { actionWidth.toPx() }
     val offsetX = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    
-    // Delete states
+
     var showDeleteDialog by remember { mutableStateOf(false) }
     var isVisible by remember { mutableStateOf(true) }
     var deleteConfirmed by remember { mutableStateOf(false) }
 
-    // Account & Loan Info
-    val accountName = accounts.find { it.id == expense.accountId }?.name
-    val loanName = if (expense.loanId != null) loans.find { it.id == expense.loanId }?.name else null
-    
-    // Check if this is a balance adjustment (non-editable)
-    val isBalanceAdjustment = expense.category == SystemCategory.BalanceAdjustment.name
-    
-    // Check if this is an initial loan transaction (non-editable/deletable)
-    val isInitialLoanTransaction = expense.loanId != null && expense.title.startsWith("New Loan:")
-    
-    // Check if this is a virtual fee item
-    val isFee = expense.id.startsWith("fee_")
-    
-    // Check if this is a total fee summary item
-    val isTotalFee = expense.id.startsWith("total_fees_")
-    
-    // Combine flags for actions that should be disabled
-    val isNonEditable = isBalanceAdjustment || isInitialLoanTransaction || isTotalFee
-    val isNonDeletable = isInitialLoanTransaction || isFee || isTotalFee
-    
-    val extraInfo = buildString {
-        if (expense.transactionType == com.h2.wellspend.data.TransactionType.INCOME) append(" • Income")
-        else if (expense.transactionType == com.h2.wellspend.data.TransactionType.TRANSFER) append(" • Transfer")
-        
-        if (loanName != null) append(" • Loan: $loanName")
-        if (accountName != null) append(" • $accountName")
-    }
-
-    if (showDeleteDialog) {
-        androidx.compose.material3.AlertDialog(
+    if (showDeleteDialog && tx != null) {
+        AlertDialog(
             onDismissRequest = { showDeleteDialog = false },
             title = { Text("Delete Expense") },
             text = { Text("Are you sure you want to delete this expense?") },
             confirmButton = {
-                androidx.compose.material3.TextButton(
+                TextButton(
                     onClick = {
                         deleteConfirmed = true
                         showDeleteDialog = false
@@ -692,18 +679,17 @@ fun ExpenseItem(
                 }
             },
             dismissButton = {
-                androidx.compose.material3.TextButton(onClick = { showDeleteDialog = false }) {
+                TextButton(onClick = { showDeleteDialog = false }) {
                     Text("Cancel")
                 }
             }
         )
     }
 
-    // Trigger actual delete after animation
     LaunchedEffect(isVisible) {
-        if (!isVisible && deleteConfirmed) {
-            kotlinx.coroutines.delay(300) // Wait for animation
-            onDelete(expense.id)
+        if (!isVisible && deleteConfirmed && tx != null) {
+            delay(300)
+            onDelete(tx.id)
         }
     }
 
@@ -715,17 +701,15 @@ fun ExpenseItem(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(androidx.compose.foundation.layout.IntrinsicSize.Min)
-                .clip(shape) // Clip to shape to fix aliasing
+                .height(IntrinsicSize.Min)
+                .clip(shape)
         ) {
-            // Background (Actions)
             val context = androidx.compose.ui.platform.LocalContext.current
             Box(
                 modifier = Modifier
                     .matchParentSize()
                     .clip(backgroundShape)
             ) {
-                // Left Action (Edit) - Always show, but disabled if non-editable
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -733,7 +717,7 @@ fun ExpenseItem(
                         .fillMaxHeight()
                         .background(if (isNonEditable) Color.Gray else MaterialTheme.colorScheme.primary)
                         .clickable {
-                            if (isNonEditable) {
+                            if (isNonEditable || tx == null) {
                                 val msg = when {
                                     isTotalFee -> "This is a calculated summary and cannot be edited"
                                     isInitialLoanTransaction -> "Initial loan transactions cannot be edited"
@@ -741,7 +725,7 @@ fun ExpenseItem(
                                 }
                                 android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
                             } else {
-                                onEdit(expense)
+                                onEdit(tx)
                             }
                         },
                     contentAlignment = Alignment.CenterStart
@@ -755,7 +739,6 @@ fun ExpenseItem(
                     }
                 }
 
-                // Right Action (Delete) - Always show, but disabled if initial loan transaction
                 Box(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
@@ -786,7 +769,6 @@ fun ExpenseItem(
                 }
             }
 
-            // Foreground (Content)
             Row(
                 modifier = Modifier
                     .offset { IntOffset(offsetX.value.roundToInt(), 0) }
@@ -794,38 +776,35 @@ fun ExpenseItem(
                         orientation = Orientation.Horizontal,
                         state = rememberDraggableState { delta ->
                             scope.launch {
-                                // Always allow swipe to reveal disabled buttons
-                                val minOffset = -actionWidthPx
-                                val maxOffset = actionWidthPx
-                                val newValue = (offsetX.value + delta).coerceIn(minOffset, maxOffset)
+                                val newValue = (offsetX.value + delta).coerceIn(-actionWidthPx, actionWidthPx)
                                 offsetX.snapTo(newValue)
                             }
                         },
                         onDragStopped = {
-                            val targetOffset = if (offsetX.value > actionWidthPx / 2) {
-                                actionWidthPx // Snap Open (Right/Edit)
-                            } else if (offsetX.value < -actionWidthPx / 2) {
-                                -actionWidthPx // Snap Open (Left/Delete)
-                            } else {
-                                0f
+                            val targetOffset = when {
+                                offsetX.value > actionWidthPx / 2 -> actionWidthPx
+                                offsetX.value < -actionWidthPx / 2 -> -actionWidthPx
+                                else -> 0f
                             }
                             scope.launch { offsetX.animateTo(targetOffset) }
                         }
                     )
                     .fillMaxWidth()
-                    .background(cardBackgroundColor(), shape) // Opaque background to hide actions with shape
-                    .clip(shape) // Explicit clip for foreground
+                    .background(cardBackgroundColor(), shape)
+                    .clip(shape)
                     .combinedClickable(
                         interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                         indication = null,
-                        onClick = { 
-                            if (!isFee && !isTotalFee) {
-                                onTransactionClick(expense)
+                        onClick = {
+                            if (row is ExpenseDisplayRow.Regular) {
+                                onTransactionClick(row.transaction)
+                            } else if (row is ExpenseDisplayRow.FeeEntry) {
+                                onTransactionClick(row.parent)
                             }
                         },
-                        onLongClick = { 
-                            if (!isFee && !isTotalFee) {
-                                onTransactionClick(expense) 
+                        onLongClick = {
+                            if (row is ExpenseDisplayRow.Regular) {
+                                onTransactionClick(row.transaction)
                             }
                         }
                     )
@@ -833,11 +812,10 @@ fun ExpenseItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Left Side: Details
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
                     Column {
                         Text(
-                            text = if (isFee) "Fee for ${expense.title.removePrefix("Fee for ")}" else expense.title.ifEmpty { "No title" },
+                            text = displayTitle,
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                             fontWeight = FontWeight.SemiBold
@@ -850,10 +828,9 @@ fun ExpenseItem(
                         )
                     }
                 }
-                
-                // Right Side: Amount
+
                 Text(
-                    text = "$currency${String.format("%.2f", expense.amount)}",
+                    text = "$currency${String.format("%.2f", displayAmount)}",
                     style = MaterialTheme.typography.titleSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     fontWeight = FontWeight.Bold

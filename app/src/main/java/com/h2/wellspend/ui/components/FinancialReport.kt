@@ -50,8 +50,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.h2.wellspend.data.Category
-import com.h2.wellspend.data.Expense
+import com.h2.wellspend.data.SystemCategory
+import com.h2.wellspend.data.Transaction
+import com.h2.wellspend.data.TransactionType
 import com.h2.wellspend.ui.getIconByName
+import com.h2.wellspend.utils.MoneyUtils
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import kotlin.math.abs
@@ -70,7 +73,7 @@ import androidx.compose.ui.window.Dialog
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FinancialReport(
-    expenses: List<Expense>,
+    expenses: List<Transaction>,
     categories: List<Category>,
     currency: String,
     currentDate: LocalDate,
@@ -88,145 +91,129 @@ fun FinancialReport(
     reportComparisonCustomRange: Pair<LocalDate, LocalDate>? = null,
     onReportComparisonCustomRangeChange: (Pair<LocalDate, LocalDate>) -> Unit = {}
 ) {
-    // 1. Filter by Date first
-    val (incomeTotal, expenseTotal, transferTotal, _, expensePercentChange, categoryData, breakdownData) = remember(expenses, currentDate, comparisonDate, excludeLoanTransactions, timeRange, customDateRange, reportComparisonCustomRange) {
-        val validExpenses = expenses
-        
+    val (incomeTotal, expenseTotal, transferTotal, _, expensePercentChange, categoryData, breakdownData) = remember(
+        expenses,
+        categories,
+        currentDate,
+        comparisonDate,
+        excludeLoanTransactions,
+        timeRange,
+        customDateRange,
+        reportComparisonCustomRange,
+        startOfWeek
+    ) {
+        val currentTransactions = DateUtils.filterByTimeRange(expenses, currentDate, timeRange, startOfWeek, customDateRange)
 
-        val currentTransactions = DateUtils.filterByTimeRange(validExpenses, currentDate, timeRange, startOfWeek, customDateRange)
-        
-        // Calculate Comparison Range
         val prevTransactions = if (timeRange == TimeRange.CUSTOM) {
-             val effectivePrevRange = reportComparisonCustomRange ?: run {
-                 if (customDateRange != null) {
-                     val duration = java.time.Period.between(customDateRange.first, customDateRange.second).days + 1
-                     val prevEnd = customDateRange.first.minusDays(1)
-                     val prevStart = prevEnd.minusDays(duration.toLong() - 1)
-                     prevStart to prevEnd
-                 } else null
-             }
-             DateUtils.filterByTimeRange(validExpenses, currentDate, timeRange, startOfWeek, effectivePrevRange)
+            val effectivePrevRange = reportComparisonCustomRange ?: customDateRange?.let {
+                DateUtils.getPreviousCustomRange(it)
+            }
+            DateUtils.filterByTimeRange(expenses, currentDate, timeRange, startOfWeek, effectivePrevRange)
         } else {
-             // Use comparisonDate if set, otherwise default to previous period
-             val prevDate = comparisonDate ?: DateUtils.adjustDate(currentDate, timeRange, false, customDateRange)
-             DateUtils.filterByTimeRange(validExpenses, prevDate, timeRange, startOfWeek)
+            val prevDate = comparisonDate ?: DateUtils.adjustDate(currentDate, timeRange, false, customDateRange)
+            DateUtils.filterByTimeRange(expenses, prevDate, timeRange, startOfWeek)
         }
 
-        // Apply Exclusion Pref for SUMMARIES and CHARTS
         val filteredCurrentTransactions = if (excludeLoanTransactions) {
-            currentTransactions.filter { it.loanId == null }
+            currentTransactions.filter { !it.isLoanTransaction }
         } else currentTransactions
-        
+
         val filteredPrevTransactions = if (excludeLoanTransactions) {
-            prevTransactions.filter { it.loanId == null }
+            prevTransactions.filter { !it.isLoanTransaction }
         } else prevTransactions
 
-        // 2. Separate by Type for Current Period (Filtered)
-        val currentIncomes = filteredCurrentTransactions.filter { it.transactionType == com.h2.wellspend.data.TransactionType.INCOME }
-        val currentExpenses = filteredCurrentTransactions.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }
-        val currentTransfers = filteredCurrentTransactions.filter { it.transactionType == com.h2.wellspend.data.TransactionType.TRANSFER }
+        val currentIncomes = filteredCurrentTransactions.filter { it.transactionType == TransactionType.INCOME }
+        val currentExpenses = filteredCurrentTransactions.filter { it.transactionType == TransactionType.EXPENSE }
+        val currentTransfers = filteredCurrentTransactions.filter { it.transactionType == TransactionType.TRANSFER }
 
-        // Totals (Filtered)
-        val incTotal = currentIncomes.sumOf { it.amount }
-        // Expense Total = Expense Amount + ALL Fees (Expense Fees + Transfer Fees + Income Fees)
-        val allFees = filteredCurrentTransactions.sumOf { it.feeAmount }
-        val expTotal = currentExpenses.sumOf { it.amount } + allFees 
-        val trTotal = currentTransfers.sumOf { it.amount }
+        val incTotal = MoneyUtils.sum(currentIncomes.map { it.amount })
+        val allFees = MoneyUtils.sum(filteredCurrentTransactions.map { it.feeAmount })
+        val expTotal = MoneyUtils.sum(currentExpenses.map { it.amount } + listOf(allFees))
+        val trTotal = MoneyUtils.sum(currentTransfers.map { it.amount })
 
-        // 3. Comparison specific to EXPENSES (Base Amount + Fees) (Filtered)
-        val prevExpenses = filteredPrevTransactions.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }
-        val prevAllFees = filteredPrevTransactions.sumOf { it.feeAmount }
-        val prevExpTotal = prevExpenses.sumOf { it.amount } + prevAllFees
-        
+        val prevExpenses = filteredPrevTransactions.filter { it.transactionType == TransactionType.EXPENSE }
+        val prevAllFees = MoneyUtils.sum(filteredPrevTransactions.map { it.feeAmount })
+        val prevExpTotal = MoneyUtils.sum(prevExpenses.map { it.amount } + listOf(prevAllFees))
+
         val diff = expTotal - prevExpTotal
-        val expChange = if (prevExpTotal == 0.0) 100.0 else (diff / prevExpTotal) * 100.0
-
-        // 4. Category Data for CHART (Filtered)
-        val currentCatMap = currentExpenses.groupBy { it.category }
-            .mapValues { it.value.sumOf { exp -> exp.amount } } 
-            .toMutableMap()
-            
-        val allTransactionFees = filteredCurrentTransactions.sumOf { it.feeAmount }
-        if (allTransactionFees > 0) {
-            val feeCat = com.h2.wellspend.data.SystemCategory.TransactionFee.name
-            currentCatMap[feeCat] = (currentCatMap[feeCat] ?: 0.0) + allTransactionFees
+        val expChange = if (prevExpTotal == 0.0) {
+            if (expTotal == 0.0) 0.0 else 100.0
+        } else {
+            (diff / prevExpTotal) * 100.0
         }
 
-        val prevCatMap = prevExpenses.groupBy { it.category }
-            .mapValues { it.value.sumOf { exp -> exp.amount } }
+        val feeCatId = categories.find { it.systemKey == SystemCategory.TransactionFee.name }?.id
+            ?: SystemCategory.TransactionFee.name
+        val othersCatId = categories.find { it.systemKey == SystemCategory.Others.name }?.id
+            ?: SystemCategory.Others.name
+
+        fun resolveCategory(catId: String): Category {
+            return categories.find { it.id == catId } ?: Category(
+                id = catId,
+                name = catId,
+                iconName = "Label",
+                color = com.h2.wellspend.ui.getSystemCategoryColor(SystemCategory.Others).toArgb().toLong(),
+                isSystem = false
+            )
+        }
+
+        val currentCatMap = currentExpenses
+            .groupBy { it.categoryId ?: othersCatId }
+            .mapValues { MoneyUtils.sum(it.value.map { exp -> exp.amount }) }
+            .toMutableMap()
+
+        if (allFees > 0) {
+            currentCatMap[feeCatId] = MoneyUtils.round((currentCatMap[feeCatId] ?: 0.0) + allFees)
+        }
+
+        val prevCatMap = prevExpenses
+            .groupBy { it.categoryId ?: othersCatId }
+            .mapValues { MoneyUtils.sum(it.value.map { exp -> exp.amount }) }
             .toMutableMap()
 
         if (prevAllFees > 0) {
-            val feeCat = com.h2.wellspend.data.SystemCategory.TransactionFee.name
-            prevCatMap[feeCat] = (prevCatMap[feeCat] ?: 0.0) + prevAllFees
+            prevCatMap[feeCatId] = MoneyUtils.round((prevCatMap[feeCatId] ?: 0.0) + prevAllFees)
         }
 
-        val catData = currentCatMap.map { (catName, amount) ->
-             val prevAmount = prevCatMap[catName] ?: 0.0
-             val category = categories.find { it.id == catName } ?: categories.find { it.name == catName } ?: Category(
-                id = catName,
-                name = catName,
-                iconName = catName,
-                color = com.h2.wellspend.ui.getSystemCategoryColor(com.h2.wellspend.data.SystemCategory.Others).toArgb().toLong().also {
-                     try { com.h2.wellspend.ui.getSystemCategoryColor(com.h2.wellspend.data.SystemCategory.valueOf(catName)).toArgb().toLong() } catch(e:Exception) {}
-                },
-                isSystem = false
-            )
-            CategoryData(category, amount, prevAmount)
+        val catData = currentCatMap.map { (catId, amount) ->
+            CategoryData(resolveCategory(catId), amount, prevCatMap[catId] ?: 0.0)
         }.sortedByDescending { it.amount }
-        
-        // 5. Category Data for BREAKDOWN (Unfiltered - Show Loans)
-        // We calculate this separately so the list shows everything
-        val breakdownCurrentExpenses = currentTransactions.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }
-        val breakdownPrevExpenses = prevTransactions.filter { it.transactionType == com.h2.wellspend.data.TransactionType.EXPENSE }
-        
-        val breakdownCatMap = breakdownCurrentExpenses.groupBy { it.category }
-            .mapValues { it.value.sumOf { exp -> exp.amount } }
+
+        val breakdownCurrentExpenses = currentTransactions.filter { it.transactionType == TransactionType.EXPENSE }
+        val breakdownPrevExpenses = prevTransactions.filter { it.transactionType == TransactionType.EXPENSE }
+
+        val breakdownCatMap = breakdownCurrentExpenses
+            .groupBy { it.categoryId ?: othersCatId }
+            .mapValues { MoneyUtils.sum(it.value.map { exp -> exp.amount }) }
             .toMutableMap()
-            
-        val breakdownAllFees = currentTransactions.sumOf { it.feeAmount }
+
+        val breakdownAllFees = MoneyUtils.sum(currentTransactions.map { it.feeAmount })
         if (breakdownAllFees > 0) {
-            val feeCat = com.h2.wellspend.data.SystemCategory.TransactionFee.name
-            breakdownCatMap[feeCat] = (breakdownCatMap[feeCat] ?: 0.0) + breakdownAllFees
+            breakdownCatMap[feeCatId] = MoneyUtils.round((breakdownCatMap[feeCatId] ?: 0.0) + breakdownAllFees)
         }
-        
-        val breakdownPrevCatMap = breakdownPrevExpenses.groupBy { it.category }
-            .mapValues { it.value.sumOf { exp -> exp.amount } }
+
+        val breakdownPrevCatMap = breakdownPrevExpenses
+            .groupBy { it.categoryId ?: othersCatId }
+            .mapValues { MoneyUtils.sum(it.value.map { exp -> exp.amount }) }
             .toMutableMap()
-            
-        if (prevTransactions.sumOf { it.feeAmount } > 0) {
-             val feeCat = com.h2.wellspend.data.SystemCategory.TransactionFee.name
-             breakdownPrevCatMap[feeCat] = (breakdownPrevCatMap[feeCat] ?: 0.0) + prevTransactions.sumOf { it.feeAmount }
+
+        val breakdownPrevFees = MoneyUtils.sum(prevTransactions.map { it.feeAmount })
+        if (breakdownPrevFees > 0) {
+            breakdownPrevCatMap[feeCatId] = MoneyUtils.round((breakdownPrevCatMap[feeCatId] ?: 0.0) + breakdownPrevFees)
         }
-        
-        val breakdownData = breakdownCatMap.map { (catName, amount) ->
-             val prevAmount = breakdownPrevCatMap[catName] ?: 0.0
-             val category = categories.find { it.id == catName } ?: categories.find { it.name == catName } ?: Category(
-                id = catName,
-                name = catName,
-                iconName = catName,
-                color = com.h2.wellspend.ui.getSystemCategoryColor(com.h2.wellspend.data.SystemCategory.Others).toArgb().toLong().also {
-                     try { com.h2.wellspend.ui.getSystemCategoryColor(com.h2.wellspend.data.SystemCategory.valueOf(catName)).toArgb().toLong() } catch(e:Exception) {}
-                },
-                isSystem = false
-            )
-            CategoryData(category, amount, prevAmount)
+
+        val breakdownData = breakdownCatMap.map { (catId, amount) ->
+            CategoryData(resolveCategory(catId), amount, breakdownPrevCatMap[catId] ?: 0.0)
         }.sortedByDescending { it.amount }
 
         ReportData(incTotal, expTotal, trTotal, prevExpTotal, expChange, catData, breakdownData)
     }
 
-
-
     if (showCompareDialog) {
         when (timeRange) {
             TimeRange.CUSTOM -> {
-                // Calculate default previous period (same as shown in summary)
-                val defaultPrevRange = reportComparisonCustomRange ?: customDateRange?.let { 
-                    val duration = java.time.Period.between(it.first, it.second).days + 1
-                    val prevEnd = it.first.minusDays(1)
-                    val prevStart = prevEnd.minusDays(duration.toLong() - 1)
-                    prevStart to prevEnd
+                val defaultPrevRange = reportComparisonCustomRange ?: customDateRange?.let {
+                    DateUtils.getPreviousCustomRange(it)
                 }
                 CustomRangePickerDialog(
                     initialDate = defaultPrevRange?.first ?: currentDate,
@@ -373,12 +360,14 @@ fun FinancialReport(
                     Text(
                         text = "${String.format("%.1f", abs(expensePercentChange))}% vs ${
                             if (timeRange == TimeRange.CUSTOM) {
-                                DateUtils.formatDateForRange(currentDate, timeRange, startOfWeek, reportComparisonCustomRange ?: customDateRange?.let { 
-                                    val duration = java.time.Period.between(it.first, it.second).days + 1
-                                    val prevEnd = it.first.minusDays(1)
-                                    val prevStart = prevEnd.minusDays(duration.toLong() - 1)
-                                    prevStart to prevEnd
-                                })
+                                DateUtils.formatDateForRange(
+                                    currentDate,
+                                    timeRange,
+                                    startOfWeek,
+                                    reportComparisonCustomRange ?: customDateRange?.let {
+                                        DateUtils.getPreviousCustomRange(it)
+                                    }
+                                )
                             } else {
                                 DateUtils.formatDateForRange((comparisonDate ?: DateUtils.adjustDate(currentDate, timeRange, false)), timeRange, startOfWeek)
                             }

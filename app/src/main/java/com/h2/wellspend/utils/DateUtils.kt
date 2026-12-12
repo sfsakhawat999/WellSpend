@@ -1,47 +1,102 @@
 package com.h2.wellspend.utils
 
-import com.h2.wellspend.data.Expense
 import com.h2.wellspend.data.TimeRange
+import com.h2.wellspend.data.Transaction
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
+import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
-import java.time.temporal.TemporalAdjusters
+import java.time.temporal.ChronoUnit
 import java.time.temporal.WeekFields
-import java.util.Locale
 
 object DateUtils {
 
-    fun filterByTimeRange(transactions: List<Expense>, date: LocalDate, range: TimeRange, firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY, customDateRange: Pair<LocalDate, LocalDate>? = null): List<Expense> {
-        return transactions.filter {
-            val transactionDate = try {
-                LocalDate.parse(it.date.take(10))
-            } catch (e: Exception) {
-                return@filter false
-            }
+    private val isoDateFormatter: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 
-            when (range) {
-                TimeRange.DAILY -> transactionDate.isEqual(date)
-                TimeRange.WEEKLY -> {
-                    val startOfWeek = date.with(WeekFields.of(firstDayOfWeek, 1).dayOfWeek(), 1)
-                    val endOfWeek = date.with(WeekFields.of(firstDayOfWeek, 1).dayOfWeek(), 7)
-                    !transactionDate.isBefore(startOfWeek) && !transactionDate.isAfter(endOfWeek)
-                }
-                TimeRange.MONTHLY -> transactionDate.month == date.month && transactionDate.year == date.year
-                TimeRange.YEARLY -> transactionDate.year == date.year
-                TimeRange.CUSTOM -> {
-                    if (customDateRange != null) {
-                        !transactionDate.isBefore(customDateRange.first) && !transactionDate.isAfter(customDateRange.second)
-                    } else {
-                         // Fallback to month if custom range is missing (should verify this design decision)
-                         transactionDate.month == date.month && transactionDate.year == date.year
-                    }
-                }
-            }
+    fun normalizeDate(raw: String?, fallback: LocalDate = LocalDate.now()): String {
+        if (raw.isNullOrBlank()) return fallback.format(isoDateFormatter)
+        return try {
+            LocalDate.parse(raw.trim().take(10)).format(isoDateFormatter)
+        } catch (e: Exception) {
+            fallback.format(isoDateFormatter)
         }
     }
-    
-    fun getStartOfRange(date: LocalDate, range: TimeRange, firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY, customDateRange: Pair<LocalDate, LocalDate>? = null): LocalDate {
-        return when(range) {
+
+    fun normalizeTime(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val trimmed = raw.trim()
+        return try {
+            val parsed = LocalTime.parse(trimmed.take(5))
+            String.format(java.util.Locale.US, "%02d:%02d", parsed.hour, parsed.minute)
+        } catch (e: Exception) {
+            null
+        }
+    }
+
+    /**
+     * Splits legacy ISO date/datetime strings into canonical (YYYY-MM-DD, HH:mm?).
+     * Legacy auto-generated dates used `LocalDate.atStartOfDay().toString()` -> "YYYY-MM-DDT00:00" (length 16, no seconds),
+     * whereas user-picked times in TransactionForm wrote "YYYY-MM-DDTHH:mm:00" (length 19).
+     */
+    fun splitLegacyDateTime(raw: String?, fallback: LocalDate = LocalDate.now()): Pair<String, String?> {
+        if (raw.isNullOrBlank()) return fallback.format(isoDateFormatter) to null
+        val trimmed = raw.trim()
+        val normalizedDate = normalizeDate(trimmed, fallback)
+        if (trimmed.length <= 10) return normalizedDate to null
+
+        val timePart = trimmed.substring(11)
+        // Legacy atStartOfDay() produced exactly "00:00" with no seconds component
+        if (timePart == "00:00") return normalizedDate to null
+        return normalizedDate to normalizeTime(timePart)
+    }
+
+    fun epochMillisToIsoDate(epochMillis: Long): String {
+        return Instant.ofEpochMilli(epochMillis).atZone(ZoneOffset.UTC).toLocalDate().format(isoDateFormatter)
+    }
+
+    fun getDateBounds(
+        date: LocalDate,
+        range: TimeRange,
+        firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
+        customDateRange: Pair<LocalDate, LocalDate>? = null
+    ): Pair<LocalDate, LocalDate> {
+        val start = getStartOfRange(date, range, firstDayOfWeek, customDateRange)
+        val end = getEndOfRange(date, range, firstDayOfWeek, customDateRange)
+        return start to end
+    }
+
+    fun getPreviousCustomRange(customDateRange: Pair<LocalDate, LocalDate>): Pair<LocalDate, LocalDate> {
+        val days = ChronoUnit.DAYS.between(customDateRange.first, customDateRange.second) + 1
+        val prevEnd = customDateRange.first.minusDays(1)
+        val prevStart = prevEnd.minusDays((days - 1).coerceAtLeast(0))
+        return prevStart to prevEnd
+    }
+
+    fun filterByTimeRange(
+        transactions: List<Transaction>,
+        date: LocalDate,
+        range: TimeRange,
+        firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
+        customDateRange: Pair<LocalDate, LocalDate>? = null
+    ): List<Transaction> {
+        val (start, end) = getDateBounds(date, range, firstDayOfWeek, customDateRange)
+        val startStr = start.format(isoDateFormatter)
+        val endStr = end.format(isoDateFormatter)
+        return transactions.filter { txn ->
+            val d = txn.date.take(10)
+            d >= startStr && d <= endStr
+        }
+    }
+
+    fun getStartOfRange(
+        date: LocalDate,
+        range: TimeRange,
+        firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
+        customDateRange: Pair<LocalDate, LocalDate>? = null
+    ): LocalDate {
+        return when (range) {
             TimeRange.DAILY -> date
             TimeRange.WEEKLY -> date.with(WeekFields.of(firstDayOfWeek, 1).dayOfWeek(), 1)
             TimeRange.MONTHLY -> date.withDayOfMonth(1)
@@ -50,8 +105,13 @@ object DateUtils {
         }
     }
 
-    fun getEndOfRange(date: LocalDate, range: TimeRange, firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY, customDateRange: Pair<LocalDate, LocalDate>? = null): LocalDate {
-        return when(range) {
+    fun getEndOfRange(
+        date: LocalDate,
+        range: TimeRange,
+        firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
+        customDateRange: Pair<LocalDate, LocalDate>? = null
+    ): LocalDate {
+        return when (range) {
             TimeRange.DAILY -> date
             TimeRange.WEEKLY -> date.with(WeekFields.of(firstDayOfWeek, 1).dayOfWeek(), 7)
             TimeRange.MONTHLY -> date.withDayOfMonth(date.lengthOfMonth())
@@ -60,17 +120,21 @@ object DateUtils {
         }
     }
 
-    fun formatDateForRange(date: LocalDate, range: TimeRange, firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY, customDateRange: Pair<LocalDate, LocalDate>? = null): String {
+    fun formatDateForRange(
+        date: LocalDate,
+        range: TimeRange,
+        firstDayOfWeek: DayOfWeek = DayOfWeek.MONDAY,
+        customDateRange: Pair<LocalDate, LocalDate>? = null
+    ): String {
         return when (range) {
             TimeRange.DAILY -> date.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))
             TimeRange.WEEKLY -> {
                 val startOfWeek = date.with(WeekFields.of(firstDayOfWeek, 1).dayOfWeek(), 1)
                 val endOfWeek = date.with(WeekFields.of(firstDayOfWeek, 1).dayOfWeek(), 7)
-                // If same month: "Jan 01 - 07, 2024", if Diff month: "Jan 29 - Feb 04, 2024"
                 if (startOfWeek.month == endOfWeek.month) {
-                     "${startOfWeek.format(DateTimeFormatter.ofPattern("MMM dd"))} - ${endOfWeek.format(DateTimeFormatter.ofPattern("dd, yyyy"))}"
+                    "${startOfWeek.format(DateTimeFormatter.ofPattern("MMM dd"))} - ${endOfWeek.format(DateTimeFormatter.ofPattern("dd, yyyy"))}"
                 } else {
-                     "${startOfWeek.format(DateTimeFormatter.ofPattern("MMM dd"))} - ${endOfWeek.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))}"
+                    "${startOfWeek.format(DateTimeFormatter.ofPattern("MMM dd"))} - ${endOfWeek.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))}"
                 }
             }
             TimeRange.MONTHLY -> date.format(DateTimeFormatter.ofPattern("MMMM yyyy"))
@@ -80,16 +144,23 @@ object DateUtils {
                     val start = customDateRange.first
                     val end = customDateRange.second
                     if (start.year == end.year) {
-                         "${start.format(DateTimeFormatter.ofPattern("MMM dd"))} - ${end.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))}"
+                        "${start.format(DateTimeFormatter.ofPattern("MMM dd"))} - ${end.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))}"
                     } else {
-                         "${start.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))} - ${end.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))}"
+                        "${start.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))} - ${end.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))}"
                     }
-                } else date.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))
+                } else {
+                    date.format(DateTimeFormatter.ofPattern("MMM dd, yyyy"))
+                }
             }
         }
     }
-    
-    fun adjustDate(date: LocalDate, range: TimeRange, increment: Boolean, customDateRange: Pair<LocalDate, LocalDate>? = null): LocalDate {
+
+    fun adjustDate(
+        date: LocalDate,
+        range: TimeRange,
+        increment: Boolean,
+        customDateRange: Pair<LocalDate, LocalDate>? = null
+    ): LocalDate {
         val amount = if (increment) 1L else -1L
         return when (range) {
             TimeRange.DAILY -> date.plusDays(amount)
@@ -97,14 +168,8 @@ object DateUtils {
             TimeRange.MONTHLY -> date.plusMonths(amount)
             TimeRange.YEARLY -> date.plusYears(amount)
             TimeRange.CUSTOM -> {
-                // For custom range, we treat "date" as the start date or anchor. 
-                // However, navigation in custom range usually means "move the window".
-                // But since 'date' is single, and 'customDateRange' holds the window...
-                // Strategy: We shift the 'currentDate' (which tracks the anchor) by the duration of the custom range?
-                // OR simpler: Shift by 1 Month if it's a custom range, or shift by duration?
-                // Let's shift by the duration of the current custom range.
                 if (customDateRange != null) {
-                    val days = java.time.temporal.ChronoUnit.DAYS.between(customDateRange.first, customDateRange.second) + 1
+                    val days = ChronoUnit.DAYS.between(customDateRange.first, customDateRange.second) + 1
                     date.plusDays(amount * days)
                 } else {
                     date.plusMonths(amount)

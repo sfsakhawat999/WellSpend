@@ -35,7 +35,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
 import com.h2.wellspend.data.Account
-import com.h2.wellspend.data.Expense
+import com.h2.wellspend.data.Transaction
 import java.time.format.DateTimeFormatter
 import java.time.LocalDate
 import androidx.compose.animation.core.Animatable
@@ -51,7 +51,7 @@ import com.h2.wellspend.data.TimeRange
 
 @Composable
 fun TransferList(
-    transfers: List<Expense>,
+    transfers: List<Transaction>,
     accounts: List<Account>,
     currency: String,
     currentDate: LocalDate,
@@ -61,8 +61,8 @@ fun TransferList(
     customDateRange: Pair<LocalDate, LocalDate>? = null,
     onCustomDateRangeChange: (Pair<LocalDate, LocalDate>) -> Unit = {},
     onDelete: (String) -> Unit,
-    onEdit: (Expense) -> Unit,
-    onTransactionClick: (Expense) -> Unit = {},
+    onEdit: (Transaction) -> Unit,
+    onTransactionClick: (Transaction) -> Unit = {},
     startOfWeek: java.time.DayOfWeek = java.time.DayOfWeek.MONDAY,
     state: LazyListState = rememberLazyListState()
 ) {
@@ -146,13 +146,13 @@ fun TransferList(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun TransferItem(
-    transfer: Expense,
+    transfer: Transaction,
     fromAccountName: String,
     toAccountName: String,
     currency: String,
-    onEdit: (Expense) -> Unit,
+    onEdit: (Transaction) -> Unit,
     onDelete: (String) -> Unit,
-    onTransactionClick: (Expense) -> Unit,
+    onTransactionClick: (Transaction) -> Unit,
     shape: Shape = RoundedCornerShape(16.dp),
     backgroundShape: Shape = shape
 ) {
