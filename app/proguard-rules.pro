@@ -86,3 +86,6 @@
 -keep class * extends com.google.gson.reflect.TypeToken
 
 
+
+# AGP 9 dropped proguard-android.txt; keep pre-upgrade (non-optimizing) R8 behaviour.
+-dontoptimize

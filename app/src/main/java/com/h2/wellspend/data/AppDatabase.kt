@@ -279,7 +279,7 @@ abstract class AppDatabase : RoomDatabase() {
                         val newId = categoryMap[categoryName] ?: categoryName.trim()
                         database.execSQL(
                             "INSERT OR IGNORE INTO `category_sort_orders_new` (categoryId, sortOrder) VALUES (?, ?)",
-                            arrayOf(newId, sortOrder)
+                            arrayOf<Any?>(newId, sortOrder)
                         )
                     }
                 }
@@ -900,28 +900,28 @@ abstract class AppDatabase : RoomDatabase() {
                 sortedCategories.forEach { cat ->
                     database.execSQL(
                         "INSERT INTO `categories` (id, name, iconName, color, isSystem, systemKey, sortOrder) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        arrayOf(cat.id, cat.name, cat.iconName, cat.color, if (cat.isSystem) 1 else 0, cat.systemKey, cat.sortOrder)
+                        arrayOf<Any?>(cat.id, cat.name, cat.iconName, cat.color, if (cat.isSystem) 1 else 0, cat.systemKey, cat.sortOrder)
                     )
                 }
 
                 accounts.forEach { acc ->
                     database.execSQL(
                         "INSERT INTO `accounts` (id, name, initialBalance, sortOrder) VALUES (?, ?, ?, ?)",
-                        arrayOf(acc.id, acc.name, acc.initialBalance, acc.sortOrder)
+                        arrayOf<Any?>(acc.id, acc.name, acc.initialBalance, acc.sortOrder)
                     )
                 }
 
                 feeConfigs.forEach { fc ->
                     database.execSQL(
                         "INSERT INTO `account_fee_configs` (id, accountId, name, value, isPercentage, sortOrder) VALUES (?, ?, ?, ?, ?, ?)",
-                        arrayOf(fc.id, fc.accountId, fc.name, fc.value, if (fc.isPercentage) 1 else 0, fc.sortOrder)
+                        arrayOf<Any?>(fc.id, fc.accountId, fc.name, fc.value, if (fc.isPercentage) 1 else 0, fc.sortOrder)
                     )
                 }
 
                 loans.forEach { loan ->
                     database.execSQL(
                         "INSERT INTO `loans` (id, name, type, description, createdAt, excludeFromSummary) VALUES (?, ?, ?, ?, ?, ?)",
-                        arrayOf(loan.id, loan.name, loan.type, loan.description, loan.createdAt, loan.excludeFromSummary)
+                        arrayOf<Any?>(loan.id, loan.name, loan.type, loan.description, loan.createdAt, loan.excludeFromSummary)
                     )
                 }
 
@@ -934,7 +934,7 @@ abstract class AppDatabase : RoomDatabase() {
                             feeAmount, feeConfigId, feeConfigName, isActive
                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """.trimIndent(),
-                        arrayOf(
+                        arrayOf<Any?>(
                             rc.id, rc.amount, rc.categoryId, rc.title, rc.note, rc.frequency, rc.nextDueDate,
                             rc.transactionType, rc.accountId, rc.transferTargetAccountId,
                             rc.feeAmount, rc.feeConfigId, rc.feeConfigName, rc.isActive
@@ -951,7 +951,7 @@ abstract class AppDatabase : RoomDatabase() {
                             feeAmount, feeConfigId, feeConfigName, loanId, recurringConfigId
                         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """.trimIndent(),
-                        arrayOf(
+                        arrayOf<Any?>(
                             tx.id, tx.amount, tx.categoryId, tx.title, tx.note, tx.date, tx.time, tx.createdAt, tx.updatedAt,
                             tx.transactionType, tx.kind, tx.accountId, tx.transferTargetAccountId,
                             tx.feeAmount, tx.feeConfigId, tx.feeConfigName, tx.loanId, tx.recurringConfigId
@@ -962,7 +962,7 @@ abstract class AppDatabase : RoomDatabase() {
                 budgets.forEach { (catId, limit) ->
                     database.execSQL(
                         "INSERT INTO `budgets` (categoryId, limitAmount, period) VALUES (?, ?, ?)",
-                        arrayOf(catId, limit, BudgetPeriod.MONTHLY.name)
+                        arrayOf<Any?>(catId, limit, BudgetPeriod.MONTHLY.name)
                     )
                 }
 
@@ -1055,7 +1055,7 @@ abstract class AppDatabase : RoomDatabase() {
                 rowsByKey.values.forEach { b ->
                     db.execSQL(
                         "INSERT INTO `budgets` (id, categoryId, limitAmount, period) VALUES (?, ?, ?, ?)",
-                        arrayOf(b.id, b.categoryId, b.limitAmount, b.period)
+                        arrayOf<Any?>(b.id, b.categoryId, b.limitAmount, b.period)
                     )
                 }
 
